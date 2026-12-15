@@ -8,12 +8,16 @@ import { createApp } from './app.js';
 const config = loadConfig();
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 
-try {
-    await connectMongo(config.mongoUri);
-} catch (e) {
-    console.error('MongoDB connection error:', e);
-    console.error('Error cause:', e.cause);
-    console.error('Connection reason:', e.reason);
+try { await connectMongo(config.mongoUri); }
+catch (e) {
+    console.error(`\nCould not connect to MongoDB: ${e.message}\nSee README.md > MongoDB setup.\n`);
+    if (e.reason?.servers) {
+        for (const [host, server] of e.reason.servers) {
+            console.error('Server:', host);
+            console.error('Network error:', server.error?.message);
+            console.error('Underlying cause:', server.error?.cause?.message);
+        }
+    }
     process.exit(1);
 }
 
