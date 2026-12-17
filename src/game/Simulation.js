@@ -16,6 +16,9 @@ export class Simulation {
     this.mapC = level.mapC || level.map; // optional third reality
     this.realities = level.realities || ['A', 'B'];
     this.ai = level.ai ? new AIGhost(level.ai, ROWS) : null;
+    // sweeping floor collapse: { x,y,w,h, from, step?, to?, dir?, stable? }. A column turns to void at
+    // from + step * (distance from the start edge). `to` restores it. `stable` = trigger ids that hold it up.
+    this.collapse = (level.collapse || []).map((c) => ({ step: 0, dir: 1, to: Infinity, stable: [], ...c }));
     this.zones = (level.zones || []).map((z) => ({ ...z, rect: { x: z.x * TILE, y: z.y * TILE, w: z.w * TILE, h: z.h * TILE } }));
     this.dims = !!level.dims;
     this.startX = (level.start[0] + 0.5) * TILE;
@@ -77,7 +80,11 @@ export class Simulation {
     const rec = this.recorder.finish();
     const slot = this.ghosts.length + 1;
     const corrupt = (this.level.corrupt || []).find((c) => c.slot === slot) || null;
-    const freeze = (this.level.freeze || []).find((c) => c.slot === slot) || null;
+    // frozen windows: explicit freezes for this slot plus level-wide / per-slot signal jams
+    const freeze = [
+      ...(this.level.freeze || []).filter((c) => c.slot === slot),
+      ...(this.level.jam || []).filter((c) => !c.slot || c.slot === slot).map((c) => ({ ...c, kind: 'jam' })),
+    ];
     const g = new Ghost(rec, this.startX, this.startY, slot, corrupt, freeze);
     this.ghosts.push(g);
     this.events.push({ type: 'ghost-created', ghost: g, x: this.player.x, y: this.player.y });
@@ -106,7 +113,34 @@ export class Simulation {
     const tx = Math.floor(px / TILE);
     const ty = Math.floor(py / TILE);
     if (tx < 0 || ty < 0 || tx >= COLS || ty >= ROWS) return '#';
-    return this.mapFor(dim)[ty][tx];
+    const ch = this.mapFor(dim)[ty][tx];
+    if (ch === '.' && this.collapsedAt(tx, ty, this.tick)) return 'v';
+    return ch;
+  }
+  // tick at which tile column tx of collapse region c gives way (before the stable override)
+  collapseTick(c, tx) {
+    const d = c.dir < 0 ? c.x + c.w - 1 - tx : tx - c.x;
+    return c.from + c.step * d;
+  }
+  collapsedAt(tx, ty, t) {
+    for (const c of this.collapse) {
+      if (tx < c.x || tx >= c.x + c.w || ty < c.y || ty >= c.y + c.h) continue;
+      if (t < this.collapseTick(c, tx) || t >= c.to) continue;
+      if (c.stable.length && c.stable.every((id) => this.puzzle.triggers[id])) continue;
+      return true;
+    }
+    return false;
+  }
+  // ticks until tile (tx,ty) collapses (<=0 once gone, Infinity if it never does)
+  collapseIn(tx, ty, t) {
+    let best = Infinity;
+    for (const c of this.collapse) {
+      if (tx < c.x || tx >= c.x + c.w || ty < c.y || ty >= c.y + c.h) continue;
+      if (t >= c.to) continue;
+      if (c.stable.length && c.stable.every((id) => this.puzzle.triggers[id])) continue;
+      best = Math.min(best, this.collapseTick(c, tx) - t);
+    }
+    return best;
   }
   // would a player-sized box centred at (cx,cy) be blocked in dimension `dim`?
   blockedFor(cx, cy, dim) {
@@ -140,6 +174,7 @@ export class Simulation {
 
     this.ghosts.forEach((g) => g.update(t));
     this.ai?.update(t, this.ghosts);
+    for (const c of this.collapse) if (t === c.from) this.events.push({ type: 'collapse-start', id: c.id });
     if (this.dims) {
       const want = (input & IN.DIM) !== 0;
       if (want && !p.dimHeld) this.trySwitchDimension();

@@ -60,6 +60,16 @@ export class PuzzleManager {
       requires: b.requires,
       active: false,
     }));
+    // toggle levers: SPACE beside one flips it (each press by anyone, echoes included); it stays flipped
+    this.levers = (level.levers || []).map((l) => ({
+      id: l.id, dim: l.dim, cx: (l.x + 0.5) * TILE, cy: (l.y + 0.5) * TILE, on: !!l.start, spin: 0,
+    }));
+    this.leverHeld = new Map(); // actor key -> was ACT already down (edge detection)
+    // sequence locks: the listed triggers must switch on in order, each within `within` ticks of the
+    // previous one. An out-of-order step arms the fail trigger `<id>!` for the rest of the timeline.
+    this.sequences = (level.sequences || []).map((q) => ({
+      id: q.id, steps: q.steps, within: q.within || Infinity, idx: 0, last: -1, done: false, failed: false, prev: {},
+    }));
     this.nodes = (level.nodes || []).map((n) => ({
       id: n.id, dim: n.dim, slot: n.slot, cx: (n.x + 0.5) * TILE, cy: (n.y + 0.5) * TILE,
       carry: n.carry || 420, active: false,
@@ -116,6 +126,9 @@ export class PuzzleManager {
     this.crystals.forEach((c) => ((c.timer = 0), (c.active = false), (c.rejecting = false)));
     this.bridges.forEach((b) => (b.active = false));
     this.nodes.forEach((n) => (n.active = false));
+    this.levers.forEach((l) => { const o = (this.level.levers || []).find((q) => q.id === l.id); l.on = !!o.start; l.spin = 0; });
+    this.leverHeld.clear();
+    this.sequences.forEach((q) => { q.idx = 0; q.last = -1; q.done = false; q.failed = false; q.prev = {}; });
     this.charge.clear();
     this.lock.clear();
     this.doors.forEach((d) => ((d.latched = false), (d.open = false)));
@@ -171,12 +184,23 @@ export class PuzzleManager {
     return (t + (c.phase || 0)) % per < c.on;
   }
 
+  // centre of a plate / button / crystal / lever / node by id (for effects)
+  centerOf(id) {
+    const p = this.plates.find((o) => o.id === id);
+    if (p) return { x: p.rect.x + p.rect.w / 2, y: p.rect.y + p.rect.h / 2 };
+    const o = this.buttons.find((q) => q.id === id) || this.crystals.find((q) => q.id === id) || this.levers.find((q) => q.id === id) || this.nodes.find((q) => q.id === id);
+    return o ? { x: o.cx, y: o.cy } : { x: 0, y: 0 };
+  }
+
   keyOf(a) { return a.isAI ? 'ai' : a.isGhost ? `g${a.id}` : 'p'; }
   chargeOf(a) { return this.charge.get(this.keyOf(a)) || 0; }
 
   // Is the named crystal / button / plate currently active? (used for crystal sequences)
+  // a trigger reference: 'ID' is true while ID is on, '!ID' while it is off
+  on(trig, ref) { return ref[0] === '!' ? !trig[ref.slice(1)] : !!trig[ref]; }
+
   isActive(id) {
-    return !!(this.nodes.find((o) => o.id === id)?.active || this.crystals.find((o) => o.id === id)?.active || this.buttons.find((o) => o.id === id)?.active || this.plates.find((o) => o.id === id)?.active);
+    return !!(this.levers.find((o) => o.id === id)?.on || this.sequences.find((o) => o.id === id)?.done || this.nodes.find((o) => o.id === id)?.active || this.crystals.find((o) => o.id === id)?.active || this.buttons.find((o) => o.id === id)?.active || this.plates.find((o) => o.id === id)?.active);
   }
 
   // Environmental door cycle: open during window [open[0], open[1]) of each period.
@@ -310,17 +334,58 @@ export class PuzzleManager {
       if (was && !c.active) events.push({ type: 'crystal-off', id: c.id, x: c.cx, y: c.cy });
     }
 
+    // levers: toggled on the rising edge of ACT beside them
+    const seen = new Set();
+    for (const a of actors) {
+      if (a.isAI) continue;
+      const k = this.keyOf(a);
+      seen.add(k);
+      const was = this.leverHeld.get(k) || false;
+      this.leverHeld.set(k, !!a.act);
+      if (!a.act || was) continue;
+      for (const l of this.levers) {
+        if (!sees(l, a.dim) || Math.hypot(a.x - l.cx, a.y - l.cy) > BTN_RANGE) continue;
+        l.on = !l.on;
+        events.push({ type: 'lever', id: l.id, on: l.on, ghost: !!a.isGhost, x: l.cx, y: l.cy });
+      }
+    }
+    for (const k of [...this.leverHeld.keys()]) if (!seen.has(k)) this.leverHeld.delete(k);
+
     // trigger table
     const trig = {};
     for (const p of this.plates) trig[p.id] = p.active;
     for (const b of this.buttons) trig[b.id] = b.active;
     for (const c of this.crystals) trig[c.id] = c.active;
     for (const n of this.nodes) trig[n.id] = n.active;
+    for (const l of this.levers) trig[l.id] = l.on;
+
+    // sequence locks (read the raw switches above, then publish `<id>` and `<id>!`)
+    for (const q of this.sequences) {
+      if (!q.done && !q.failed) {
+        for (let i = 0; i < q.steps.length; i++) {
+          const id = q.steps[i];
+          const rising = !!trig[id] && !q.prev[id];
+          if (!rising) continue;
+          const late = q.idx > 0 && t - q.last > q.within;
+          if (i === q.idx && !late) {
+            q.idx++; q.last = t;
+            events.push({ type: 'seq-step', id: q.id, step: q.idx, of: q.steps.length, x: this.centerOf(id).x, y: this.centerOf(id).y });
+            if (q.idx === q.steps.length) { q.done = true; events.push({ type: 'seq-done', id: q.id, x: this.centerOf(id).x, y: this.centerOf(id).y }); }
+          } else if (i > q.idx || (i === q.idx && late)) {
+            q.failed = true;
+            events.push({ type: 'seq-fail', id: q.id, late, x: this.centerOf(id).x, y: this.centerOf(id).y });
+          }
+        }
+      }
+      for (const id of q.steps) q.prev[id] = !!trig[id];
+      trig[q.id] = q.done;
+      trig[`${q.id}!`] = q.failed;
+    }
     this.triggers = trig;
 
     // memory bridges exist only while every required memory overlaps
     for (const b of this.bridges) {
-      const on = b.requires.every((id) => !!trig[id]);
+      const on = b.requires.every((id) => this.on(trig, id));
       if (on !== b.active) {
         b.active = on;
         events.push({ type: on ? 'bridge-on' : 'bridge-off', id: b.id, x: b.rect.x + b.rect.w / 2, y: b.rect.y + b.rect.h / 2 });
@@ -331,7 +396,7 @@ export class PuzzleManager {
     for (const d of this.doors) {
       let cond = true;
       if (d.triggers.length) {
-        const states = d.triggers.map((id) => !!trig[id]);
+        const states = d.triggers.map((id) => this.on(trig, id));
         cond = d.mode === 'any' ? states.some(Boolean) : states.every(Boolean);
       }
       if (d.cycle) cond = cond && this.doorCycleOpen(d, t);
@@ -358,8 +423,8 @@ export class PuzzleManager {
 
     // lasers
     for (const l of this.lasers) {
-      const forcedOff = l.offWhen.length > 0 && l.offWhen.every((id) => trig[id]);
-      const armed = l.onWhen.length === 0 || l.onWhen.every((id) => trig[id]);
+      const forcedOff = l.offWhen.length > 0 && l.offWhen.every((id) => this.on(trig, id));
+      const armed = l.onWhen.length === 0 || l.onWhen.every((id) => this.on(trig, id));
       const on = armed && !forcedOff && this.cycleOn(l, t);
       l.warn = armed && !forcedOff && !!l.cycle && !on && this.cycleOn(l, t + 28);
       if (on !== l.on) {

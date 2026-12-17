@@ -38,6 +38,12 @@ export class Renderer {
     this.diff = [];
   }
 
+  // dimension palette, optionally overridden per level (level.theme = { A: {...}, B: {...} })
+  pal(dim) {
+    const t = this.sim?.level.theme?.[dim];
+    return t ? { ...PAL[dim], ...t } : PAL[dim];
+  }
+
   // ---------------------------------------------------------------- static
   build(sim) {
     this.sim = sim;
@@ -57,10 +63,18 @@ export class Renderer {
     pz.buttons.forEach((b) => (at[b.id] = { x: b.cx, y: b.cy }));
     pz.crystals.forEach((c) => (at[c.id] = { x: c.cx, y: c.cy }));
     const ctr = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+    pz.levers.forEach((l) => (at[l.id] = { x: l.cx, y: l.cy }));
+    this.seqOf = new Map();
+    pz.sequences.forEach((q) => {
+      const pts = q.steps.map((id) => at[id]).filter(Boolean);
+      if (pts.length) at[q.id] = at[`${q.id}!`] = { x: pts.reduce((a, b) => a + b.x, 0) / pts.length, y: pts.reduce((a, b) => a + b.y, 0) / pts.length };
+      q.steps.forEach((id, i) => this.seqOf.set(id, { q, n: i + 1 }));
+    });
     this.links = [];
-    pz.doors.forEach((d) => d.triggers.forEach((t) => this.links.push({ from: t, to: ctr(d.rect) })));
-    pz.lasers.forEach((l) => [...l.offWhen, ...l.onWhen].forEach((t) => this.links.push({ from: t, to: ctr(l.rect), danger: l.onWhen.includes(t) })));
-    pz.bridges.forEach((b) => b.requires.forEach((t) => this.links.push({ from: t, to: ctr(b.rect), memory: true })));
+    const lk = (t, to, extra = {}) => this.links.push({ from: t.replace(/^!/, ''), neg: t[0] === '!', to, ...extra });
+    pz.doors.forEach((d) => d.triggers.forEach((t) => lk(t, ctr(d.rect))));
+    pz.lasers.forEach((l) => [...l.offWhen, ...l.onWhen].forEach((t) => lk(t, ctr(l.rect), { danger: l.onWhen.includes(t) })));
+    pz.bridges.forEach((b) => b.requires.forEach((t) => lk(t, ctr(b.rect), { memory: true })));
     pz.crystals.forEach((c) => c.after.forEach((t) => this.links.push({ from: t, to: { x: c.cx, y: c.cy }, memory: true, seq: true })));
     this.links.forEach((l) => (l.p = at[l.from]));
     this.doorAmt.clear();
@@ -74,7 +88,7 @@ export class Renderer {
 
   buildStatic(dim) {
     const sim = this.sim;
-    const P = PAL[dim];
+    const P = this.pal(dim);
     const map = sim.mapFor(dim);
     const g = this.bg;
     g.clear();
@@ -191,10 +205,10 @@ export class Renderer {
     const t = time / 1000;
     const pz = sim.puzzle;
     const level = sim.level;
-    const P = PAL[dim];
+    const P = this.pal(dim);
     const rl = sim.realities;
     const other = rl[(rl.indexOf(dim) + 1) % rl.length];
-    const OP = PAL[other];
+    const OP = this.pal(other);
     const usedTexts = new Set();
 
     // void sparkle
@@ -203,11 +217,49 @@ export class Renderer {
       g.fillStyle(s.c, a).fillRect(s.x, s.y, 2, 2);
     }
 
+    // sweeping floor collapse: cracks warn, then the column is void
+    if (sim.collapse.length) {
+      const map = sim.mapFor(dim);
+      for (const c of sim.collapse) {
+        for (let ty = c.y; ty < c.y + c.h; ty++) {
+          for (let tx = c.x; tx < c.x + c.w; tx++) {
+            if (map[ty][tx] !== '.') continue;
+            const px = tx * TILE, py = ty * TILE;
+            if (sim.collapsedAt(tx, ty, sim.tick)) {
+              g.fillStyle(0x020106, 1).fillRect(px, py, TILE, TILE);
+              g.fillStyle(C.amber, 0.04).fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+              continue;
+            }
+            const left = sim.collapseIn(tx, ty, sim.tick);
+            if (left > 0 && left < 80) {
+              const k = 1 - left / 80;
+              const j = left < 24 ? Math.sin(t * 90 + tx * 3 + ty) * 1.2 : 0;
+              g.fillStyle(C.amber, 0.1 + 0.22 * k).fillRect(px + j, py, TILE, TILE);
+              g.lineStyle(1, 0xffe0a0, 0.3 + 0.5 * k);
+              g.lineBetween(px + 4 + j, py + 3, px + 15, py + 16).lineBetween(px + 15, py + 16, px + 11, py + 29).lineBetween(px + 15, py + 16, px + 28, py + 21);
+            }
+          }
+        }
+        // the wave front
+        if (c.step > 0 && sim.tick >= c.from - 30) {
+          const adv = Math.max(0, (sim.tick - c.from) / c.step);
+          const fx0 = (c.dir > 0 ? c.x + adv : c.x + c.w - adv) * TILE;
+          if (fx0 >= c.x * TILE - 2 && fx0 <= (c.x + c.w) * TILE + 2) {
+            g.lineStyle(3, C.amber, 0.75).lineBetween(fx0, c.y * TILE, fx0, (c.y + c.h) * TILE);
+            gl.lineStyle(14, C.amber, 0.14).lineBetween(fx0, c.y * TILE, fx0, (c.y + c.h) * TILE);
+          }
+        }
+        if (sim.tick < c.from && c.from - sim.tick < 360) {
+          this.text('colTxt', WIDTH / 2, 26, `THE FLOOR COLLAPSES IN ${((c.from - sim.tick) / 60).toFixed(1)}s`, '#ffb36b', 9, 0.95); usedTexts.add('colTxt');
+        }
+      }
+    }
+
     // walls that only exist in the other dimension: faint dashed hints
     for (const d of this.diff) {
       if (d.ch[dim] === '#') continue;
       const r = rl.find((k) => k !== dim && d.ch[k] === '#');
-      if (r) this.dashRect(g, { x: d.x * TILE + 2, y: d.y * TILE + 2, w: TILE - 4, h: TILE - 4 }, PAL[r].edge, 0.22, t);
+      if (r) this.dashRect(g, { x: d.x * TILE + 2, y: d.y * TILE + 2, w: TILE - 4, h: TILE - 4 }, this.pal(r).edge, 0.22, t);
     }
 
     // unstable timeline zones: the clock burns faster in here
@@ -240,7 +292,7 @@ export class Renderer {
     // link lines from triggers to what they control
     for (const l of this.links) {
       if (!l.p) continue;
-      const on = !!pz.triggers[l.from];
+      const on = !!pz.triggers[l.from] !== !!l.neg;
       const col = l.danger ? C.red : l.memory ? C.amber : P.tint;
       g.lineStyle(on ? 2 : 1, on ? (l.danger ? C.red : l.memory ? C.amber : C.cyan) : (l.memory ? C.amber : C.purple), on ? 0.55 : 0.18);
       this.dashed(g, l.p.x, l.p.y, l.to.x, l.to.y, l.seq ? 2 : 5, l.seq ? 5 : 7, (t * (on ? 40 : 10)) % 12);
@@ -261,14 +313,16 @@ export class Renderer {
         g.strokePath();
       }
       g.fillStyle(col, 0.9).fillCircle(cx, cy, 4);
-      if (level.finale) this.text('core', cx, cy - 30, 'CORE', '#ff9de6', 8, 0.9), usedTexts.add('core');
+      if (level.finale) this.text('core', cx, cy - 30, level.exitLabel || 'CORE', '#ff9de6', 8, 0.9), usedTexts.add('core');
     }
 
     // plates
     for (const p of pz.plates) {
       const cx = p.rect.x + p.rect.w / 2, cy = p.rect.y + p.rect.h / 2;
       if (!sees(p, dim)) { this.dashRect(g, p.rect, OP.tint, 0.28, t); continue; }
-      const col = p.trap || p.aiOnly ? C.red : p.charged ? C.amber : p.ghostOnly || p.slot ? C.ghostEdge : P.tint;
+      const sq = this.seqOf.get(p.id);
+      const sqCol = sq ? (sq.q.failed ? C.red : sq.q.done || sq.n <= sq.q.idx ? C.mint : C.amber) : 0;
+      const col = p.trap || p.aiOnly ? C.red : p.charged ? C.amber : p.ghostOnly || p.slot ? C.ghostEdge : sq ? sqCol : P.tint;
       const w = p.rect.w, h = p.rect.h;
       g.fillStyle(0x050a1c, 1).fillRoundedRect(p.rect.x + 3, p.rect.y + 3, w - 6, h - 6, 5);
       g.lineStyle(2, col, p.active ? 1 : 0.7).strokeRoundedRect(p.rect.x + 3, p.rect.y + 3, w - 6, h - 6, 5);
@@ -288,6 +342,9 @@ export class Renderer {
         g.fillRect(cx - 4.5, cy - 2, 9, 5);
         g.fillTriangle(cx - 4.5, cy + 3, cx - 1.5, cy + 3, cx - 3, cy + 6);
         g.fillTriangle(cx + 4.5, cy + 3, cx + 1.5, cy + 3, cx + 3, cy + 6);
+      } else if (sq) {
+        this.text(`pl${p.id}`, cx, cy, String(sq.n), '#' + sqCol.toString(16).padStart(6, '0'), 13, 0.98); usedTexts.add(`pl${p.id}`);
+        if (sq.q.failed) g.lineStyle(2, C.red, 0.8).strokeCircle(cx, cy, 14 + 2 * Math.sin(t * 8));
       } else if (p.slot) {
         this.text(`pl${p.id}`, cx, cy, String(p.slot), '#' + SLOT_COLORS[(p.slot - 1) % 5].toString(16).padStart(6, '0'), 11, 0.95); usedTexts.add(`pl${p.id}`);
       }
@@ -308,6 +365,20 @@ export class Renderer {
         this.halo(b.cx, b.cy, 38, col, 1);
       } else this.halo(b.cx, b.cy, 24, col, 0.35 + 0.15 * Math.sin(t * 3));
       if (sim.status === 'playing' && !b.slot && Math.hypot(sim.player.x - b.cx, sim.player.y - b.cy) < 56) prompt = { x: b.cx, y: b.cy - 28 };
+    }
+    // toggle levers
+    for (const lv of pz.levers) {
+      if (!sees(lv, dim)) { this.dashRect(g, { x: lv.cx - 14, y: lv.cy - 16, w: 28, h: 32 }, OP.tint, 0.3, t); continue; }
+      lv.spin += ((lv.on ? 1 : -1) - lv.spin) * 0.25;
+      const col = lv.on ? C.mint : C.amber;
+      const hx = lv.cx + Math.sin(lv.spin * 0.9) * 13, hy = lv.cy + 2 - Math.cos(lv.spin * 0.9) * 15;
+      g.fillStyle(0x0a0618, 1).fillRoundedRect(lv.cx - 14, lv.cy - 2, 28, 16, 4);
+      g.lineStyle(2, col, 0.9).strokeRoundedRect(lv.cx - 14, lv.cy - 2, 28, 16, 4);
+      g.lineStyle(4, col, 1).lineBetween(lv.cx, lv.cy + 6, hx, hy);
+      g.fillStyle(col, 1).fillCircle(hx, hy, 4.5);
+      this.halo(lv.cx, lv.cy, lv.on ? 40 : 26, col, lv.on ? 0.9 : 0.35 + 0.15 * Math.sin(t * 3));
+      this.text(`lv${lv.id}`, lv.cx, lv.cy + 24, lv.on ? 'LEVER  ON' : 'LEVER  OFF', lv.on ? '#9dffd2' : '#ffd88a', 8, 0.9); usedTexts.add(`lv${lv.id}`);
+      if (sim.status === 'playing' && Math.hypot(sim.player.x - lv.cx, sim.player.y - lv.cy) < 56) prompt = { x: lv.cx, y: lv.cy - 28 };
     }
     fx.prompt(prompt);
 
@@ -479,6 +550,7 @@ export class Renderer {
 
     // ghosts then player
     const hold = sim.tick;
+    let jammed = false;
     sim.ghosts.forEach((gh, i) => {
       const p = pos(gh);
       const v = this.view(gh);
@@ -486,7 +558,9 @@ export class Renderer {
       const fade = Math.min(1, hold / 36) * (here ? 1 : 0.28);
       let col = level.slotColors ? SLOT_COLORS[(gh.slot - 1) % SLOT_COLORS.length] : C.ghost;
       const froz = gh.frozenLeft(sim.tick);
-      if (froz) col = 0x9fe8ff;
+      const jam = froz && gh.windowAt(sim.tick)?.kind === 'jam';
+      if (froz) col = jam ? 0xffb066 : 0x9fe8ff;
+      if (jam) jammed = true;
       const chg = pz.chargeOf(gh);
       if (chg && here) { this.halo(p.x, p.y, 30 + 4 * Math.sin(t * 10), C.amber, 0.75 * Math.min(1, chg / 60)); }
       let glitch = null;
@@ -508,9 +582,19 @@ export class Renderer {
       this.actor(p.x, p.y, gh.vx, gh.vy, v, col, 0.58 * fade, true, t, gh.ended, glitch);
       let txt = level.attemptLabels ? `ATTEMPT ${4808 + gh.slot}` : String(gh.slot);
       if (froz) {
-        txt += `  FROZEN ${(froz / 60).toFixed(1)}s`;
-        g.lineStyle(2, 0x9fe8ff, 0.85).strokeCircle(p.x, p.y, 17 + Math.sin(t * 6) * 1.5);
-        this.halo(p.x, p.y, 28, 0x9fe8ff, 0.45);
+        txt += `  ${jam ? 'JAMMED' : 'FROZEN'} ${(froz / 60).toFixed(1)}s`;
+        const fc = jam ? 0xffb066 : 0x9fe8ff;
+        g.lineStyle(2, fc, 0.85).strokeCircle(p.x, p.y, 17 + Math.sin(t * 6) * 1.5);
+        this.halo(p.x, p.y, 28, fc, 0.45);
+        if (jam && here) {
+          for (let k = 0; k < 5; k++) {
+            const yy = p.y - 16 + ((Math.floor(t * 40) * 7 + k * 9) % 32);
+            g.lineStyle(1, 0xffd0a0, 0.75).lineBetween(p.x - 13, yy, p.x + 8 + ((k * 5 + Math.floor(t * 40)) % 7), yy);
+          }
+        }
+      } else {
+        const nx = gh.windows.find((w) => w.kind === 'jam' && w.from > sim.tick);
+        if (nx && nx.from - sim.tick < 180) txt += `  STATIC IN ${((nx.from - sim.tick) / 60).toFixed(1)}s`;
       }
       this.label(i, p.x, p.y - 22, txt + (gh.corrupt ? ' !' : ''), gh.corrupt ? '#ffb347' : '#c9d8ff', level.attemptLabels ? 7 : 10, 0.8 * fade);
       if (glitch && glitch.warn && here) {
@@ -521,6 +605,10 @@ export class Renderer {
         this.halo(p.x, wy, 18, C.amber, 0.7);
       }
     });
+    if (jammed) {
+      const fl = Math.floor(t * 14) % 3 === 0 ? 0.55 : 1;
+      this.text('jam', WIDTH / 2, 12, 'SIGNAL STATIC', '#ffb066', 9, fl); usedTexts.add('jam');
+    }
     // the facility AI: red ghost that copies the newest echo, plus a preview of what it is about to do
     const ai = sim.ai;
     if (ai?.present) {

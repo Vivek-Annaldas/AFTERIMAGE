@@ -1,11 +1,12 @@
 // Data-driven level registry. Levels live in game/levels.js; chapters group them into
-// story arcs. Adding levels 16-20 = append level objects (with chapter: 2) + a chapter
+// story arcs. Adding levels = append level objects (with the next chapter number) + a chapter
 // entry. No other file needs to know how many levels exist.
 import { LEVELS } from '../game/levels.js';
 
 export const CHAPTERS = [
   { id: 1, name: 'The Facility', blurb: 'Escape the experiment.' },
-  // { id: 2, name: '...', blurb: '...' }  <- future story arc
+  { id: 2, name: 'Beyond the Echoes', blurb: 'Something is rewriting your echoes.' },
+  // { id: 3, name: '...', blurb: '...' }  <- next story arc: append its levels with chapter: 3
 ];
 
 export const registry = {

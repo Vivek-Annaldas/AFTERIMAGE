@@ -63,7 +63,7 @@ const authed = (s) => until(() => s.phase === 'auth');
   ok(await authed(s1), 'new visitor sees the login screen (no session)');
   ok(!!(await s1.signUp('Ada@Example.com ', 'secret-pass-1', ' Ada Lovelace ')) && await ready(s1), 'TEST 1: register creates the account and enters the game');
   ok(s1.user.displayName === 'Ada Lovelace' && s1.user.email === 'ada@example.com', 'name trimmed, email normalised');
-  ok(s1.store.completed === 0 && s1.store.frontier === 1 && s1.store.isUnlocked(1) && IDS.slice(1).every((id) => !s1.store.isUnlocked(id)), 'TEST 3: Level 1 unlocked, 2-15 locked');
+  ok(s1.store.completed === 0 && s1.store.frontier === 1 && s1.store.isUnlocked(1) && IDS.slice(1).every((id) => !s1.store.isUnlocked(id)), 'TEST 3: Level 1 unlocked, every later level locked');
   const row = [...T.repo.users.values()][0];
   ok(row.passwordHash.startsWith('$2') && !row.passwordHash.includes('secret-pass-1'), 'password stored only as a bcrypt hash');
   ok(!!T.repo.progress.get(row.id), 'registration created the player progress profile');
@@ -95,22 +95,43 @@ const authed = (s) => until(() => s.phase === 'auth');
     await s.signUp('six@example.com', 'secret-pass-3', 'Six'); await ready(s); await play(s.store, 6); await s.signOut();
     const other = browser(T.base).session(); await authed(other);          // different browser/device
     await other.signIn('six@example.com', 'secret-pass-3'); await ready(other);
-    ok(other.store.completed === 6 && other.store.frontier === 7 && other.store.isUnlocked(7) && !other.store.isUnlocked(8), 'EXAMPLE 1 + cross-device: 1-6 completed, Level 7 unlocked, 8-15 locked'); }
+    ok(other.store.completed === 6 && other.store.frontier === 7 && other.store.isUnlocked(7) && !other.store.isUnlocked(8), 'EXAMPLE 1 + cross-device: 1-6 completed, Level 7 unlocked, 8+ locked'); }
   { const b = browser(T.base); const s = b.session(); await authed(s);
     await s.signUp('ten@example.com', 'secret-pass-4', 'Ten'); await ready(s); await play(s.store, 10); await s.signOut();
     await s.signIn('ten@example.com', 'secret-pass-4'); await ready(s);
     ok(s.store.completed === 10 && s.store.frontier === 11 && s.store.isUnlocked(11) && !s.store.finished, 'EXAMPLE 2: 1-10 done -> Continue targets Level 11, nothing to replay'); }
   { const b = browser(T.base); const s = b.session(); await authed(s);
     await s.signUp('all@example.com', 'secret-pass-5', 'All'); await ready(s); await play(s.store, N);
-    ok(s.store.finished && s.store.completed === N, 'TEST 13: all levels incl. Level 15 recorded as complete'); }
+    ok(s.store.finished && s.store.completed === N, 'TEST 13: every registered level (incl. the last, 20) recorded as complete, and that is not a hard "game over" state'); }
 
-  // --- TEST 14: a new level appears; accounts untouched
+  // --- TEST 14: new levels appear; accounts untouched
   { const doc = T.repo.progress.get(row.id);
-    const ids16 = [...IDS, 16];
-    const sv = S.sanitize(doc.data, ids16);
-    ok(S.completedCount(sv, ids16) === 3 && S.frontier(sv, ids16) === 4, 'TEST 14: stored saves stay valid when a level is added');
+    const next = [...IDS, IDS.length + 1];
+    const sv = S.sanitize(doc.data, next);
+    ok(S.completedCount(sv, next) === 3 && S.frontier(sv, next) === 4, 'TEST 14: stored saves stay valid when a level is added');
     const done = S.sanitize({ v: 2, levels: Object.fromEntries(IDS.map((i) => [i, { done: true }])) }, IDS);
-    ok(S.isUnlocked(done, 16, ids16) && S.frontier(done, ids16) === 16, 'TEST 14: finished players get Level 16 unlocked without a reset'); }
+    ok(S.isUnlocked(done, next.at(-1), next) && S.frontier(done, next) === next.at(-1), 'TEST 14: finished players get the next level unlocked without a reset'); }
+
+  // --- TEST 15: Levels 16-20 (existing 1-15 account vs brand-new account)
+  { const old15 = IDS.filter((i) => i <= 15);
+    ok(old15.length === 15 && IDS.includes(16) && IDS.includes(20), 'TEST 15: registry holds Levels 1-20');
+    const legacy = S.sanitize({ v: 2, levels: Object.fromEntries(old15.map((i) => [i, { done: true, best: { stars: 2, seconds: 40, timelines: 5 } }])) }, IDS);
+    ok(S.completedCount(legacy, IDS) === 15 && S.frontier(legacy, IDS) === 16 && S.isUnlocked(legacy, 16, IDS) && !S.isUnlocked(legacy, 17, IDS), 'TEST 15: an account that finished 1-15 keeps its progress and Level 16 unlocks, 17 stays locked');
+    const skip = S.sanitize({ v: 2, levels: { 1: { done: true }, 18: { done: true } } }, IDS);
+    ok(S.completedCount(skip, IDS) === 1 && !S.isUnlocked(skip, 18, IDS), 'TEST 15: Level 18 cannot be completed without 16 and 17 (sequential)');
+    // a real 1-15 account stored on the server, then loaded by a client that knows 20 levels
+    const b = browser(T.base); const s = b.session(); await authed(s);
+    await s.signUp('legacy15@example.com', 'secret-pass-7', 'Legacy'); await ready(s);
+    await play(s.store, 15); await s.signOut();
+    await s.signIn('legacy15@example.com', 'secret-pass-7'); await ready(s);
+    ok(s.store.completed === 15 && s.store.frontier === 16 && s.store.isUnlocked(16) && !s.store.isUnlocked(17) && !s.store.finished, 'TEST 15: 1-15 account after logout/login -> Level 16 playable, not finished');
+    await play(s.store, 16); const b2 = browser(T.base); const r = b2.session(); await authed(r);
+    await r.signIn('legacy15@example.com', 'secret-pass-7'); await ready(r);
+    ok(r.store.completed === 16 && r.store.isUnlocked(17) && !r.store.isUnlocked(18), 'TEST 15: Level 16 completion persists across devices and unlocks only 17');
+    await play(r.store, N); await r.signOut(); await r.signIn('legacy15@example.com', 'secret-pass-7'); await ready(r);
+    ok(r.store.completed === N && r.store.ids.length === N, 'TEST 15: Level 20 completion persists after logout/login');
+    const doc = T.repo.progress.get([...T.repo.users.values()].find((u) => u.email === 'legacy15@example.com').id);
+    ok(!('maxLevel' in doc) && doc.completedLevels.length === N, 'TEST 15: server stores completions, no hard-coded level cap'); }
 
   // --- API security
   { const anon = browser(T.base);

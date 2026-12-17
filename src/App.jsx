@@ -148,9 +148,9 @@ export default function App() {
           <TouchControls onBits={(b) => ctrl.current?.api?.setTouch(b)} onCommit={() => ctrl.current?.api?.commit()} onDim={() => ctrl.current?.api?.toggleDim()} dims={hud?.dims} />
           {toast && <div className="toast" key={toast.k}>{toast.msg}</div>}
           {overlay === 'intro' && levelDef?.intro && <IntroScreen level={levelDef} onBegin={begin} />}
-          {overlay === 'ending' && <Ending variant={levelDef?.ending} result={result} onReplay={restartLevel} onMenu={toMenu} onNext={next} />}
+          {overlay === 'ending' && <Ending variant={levelDef?.ending} result={result} hasNext={!!session.store.ids[session.store.ids.indexOf(level) + 1]} onReplay={restartLevel} onMenu={toMenu} onNext={next} />}
           {overlay === 'pause' && <PauseMenu onResume={resume} onRestartTimeline={restartTimeline} onRestartLevel={restartLevel} onMenu={toMenu} />}
-          {overlay === 'complete' && result && <LevelComplete result={result} last={!session.store.ids[session.store.ids.indexOf(level) + 1]} onNext={next} onReplay={restartLevel} onMenu={toMenu} />}
+          {overlay === 'complete' && result && <LevelComplete result={result} outro={levelDef?.outro} last={!session.store.ids[session.store.ids.indexOf(level) + 1]} onNext={next} onReplay={restartLevel} onMenu={toMenu} />}
           {overlay === 'failed' && <GameOver onRestartTimeline={restartTimeline} onUndo={undo} onRestartLevel={restartLevel} onMenu={toMenu} />}
         </div>
       )}

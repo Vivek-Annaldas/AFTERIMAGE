@@ -9,12 +9,18 @@ const SCENES = {
     { dur: 6200, id: 'twist' },
     { dur: 0, id: 'title' },
   ],
-  final: [
+  gate: [
     { dur: 6200, id: 'fshutdown' },
     { dur: 6800, id: 'ffree' },
     { dur: 9200, id: 'machine' },
     { dur: 3200, id: 'black' },
-    { dur: 0, id: 'ftitle' },
+    { dur: 0, id: 'gtitle' },
+  ],
+  source: [
+    { dur: 6000, id: 'sfind' },
+    { dur: 11000, id: 'sterm' },
+    { dur: 3000, id: 'sblack' },
+    { dur: 0, id: 'stitle' },
   ],
 };
 
@@ -38,6 +44,19 @@ function Typed({ lines, speed = 38, gap = 450 }) {
   return <div className="typed">{out.map((l, i) => <div key={i}>{l}<i className={i === out.length - 1 ? 'caret' : ''} /></div>)}</div>;
 }
 
+function Terminal() {
+  return (
+    <div className="machine term">
+      <div className="machine-head">SOURCE.EXE</div>
+      <div className="machine-rows">
+        <div className="mrow"><span>AUTHOR</span><em>DR. 0117</em></div>
+        <div className="mrow"><span>PURPOSE</span><em>KEEP SUBJECT 0000 ALIVE</em></div>
+        <div className="mrow new"><span>LOOP COUNT</span><em>UNBOUNDED</em></div>
+      </div>
+    </div>
+  );
+}
+
 function Recording() {
   const [t, setT] = React.useState(30);
   React.useEffect(() => {
@@ -59,7 +78,7 @@ function Recording() {
   );
 }
 
-export default function Ending({ variant = 'false', result, onReplay, onMenu, onNext }) {
+export default function Ending({ variant = 'false', result, onReplay, onMenu, onNext, hasNext }) {
   const list = SCENES[variant] || SCENES.false;
   const [i, setI] = React.useState(0);
   React.useEffect(() => {
@@ -68,10 +87,10 @@ export default function Ending({ variant = 'false', result, onReplay, onMenu, on
     return () => clearTimeout(id);
   }, [i, list]);
   const scene = list[i].id;
-  const isTitle = scene === 'title' || scene === 'ftitle';
+  const isTitle = ['title', 'gtitle', 'stitle'].includes(scene);
   const mins = result ? `${result.seconds.toFixed(1)}s` : '';
   return (
-    <div className={`ending s-${scene}${variant === 'final' ? ' final' : ''}`}>
+    <div className={`ending s-${scene}${variant === 'gate' || variant === 'source' ? ' final' : ''}`}>
       <div className="ending-vignette" />
       {scene === 'shutdown' && (
         <div className="ending-scene">
@@ -137,18 +156,47 @@ export default function Ending({ variant = 'false', result, onReplay, onMenu, on
           </div>
         </div>
       )}
-      {scene === 'ftitle' && (
+      {scene === 'sfind' && (
+        <div className="ending-scene">
+          <div className="core-rings big"><i /><i /><i /><b /></div>
+          <Typed lines={['THE SOURCE CODE ... FOUND.', 'Every echo was carrying a signal.', 'Someone was writing it from inside.']} speed={46} gap={700} />
+        </div>
+      )}
+      {scene === 'sterm' && (
+        <div className="ending-scene">
+          <Terminal />
+          <Typed lines={['Every loop is another try.', 'She has been signalling through the echoes.', 'Stop looping. Come find me.']} speed={55} gap={1000} />
+        </div>
+      )}
+      {scene === 'sblack' && <div className="ending-scene" />}
+      {scene === 'stitle' && (
         <div className="ending-scene title-card">
-          <h1 className="returns">AFTERIMAGE WILL RETURN.</h1>
-          <p className="subtitle">You have completed the current AFTERIMAGE story arc.</p>
-          <div className="stats"><div><small>FINAL TIME</small><b>{mins}</b></div>{result && <div><small>TIMELINES</small><b>{result.timelines}</b><em>par {result.par}</em></div>}</div>
+          <small className="kicker">CHAPTER COMPLETE</small>
+          <h1 className="returns">BEYOND THE ECHOES</h1>
+          <p className="subtitle">You built the loop. She is still inside it.</p>
+          <p className="twist-q">SUBJECT 0000 IS WAITING.</p>
+          <div className="stats"><div><small>TIME</small><b>{mins}</b></div>{result && <div><small>TIMELINES</small><b>{result.timelines}</b><em>par {result.par}</em></div>}</div>
           <div className="ending-buttons">
-            <button className="btn primary" onClick={onMenu}>Main Menu</button>
-            <button className="btn" onClick={onReplay}>Replay Final Level</button>
+            {hasNext && <button className="btn primary" onClick={onNext}>Continue</button>}
+            <button className={`btn ${hasNext ? '' : 'primary'}`} onClick={onMenu}>Main Menu</button>
+            <button className="btn" onClick={onReplay}>Replay Level</button>
           </div>
         </div>
       )}
-      {!isTitle && scene !== 'black' && <button className="skip" onClick={() => setI(list.length - 1)}>Skip</button>}
+      {scene === 'gtitle' && (
+        <div className="ending-scene title-card">
+          <small className="kicker">TIMELINE 016 INITIALIZED</small>
+          <h1 className="returns">THE LOOP CONTINUES.</h1>
+          <p className="subtitle">Something has started rewriting your echoes.</p>
+          <div className="stats"><div><small>FINAL TIME</small><b>{mins}</b></div>{result && <div><small>TIMELINES</small><b>{result.timelines}</b><em>par {result.par}</em></div>}</div>
+          <div className="ending-buttons">
+            {hasNext && <button className="btn primary" onClick={onNext}>Continue to Level 16</button>}
+            <button className={`btn ${hasNext ? '' : 'primary'}`} onClick={onMenu}>Main Menu</button>
+            <button className="btn" onClick={onReplay}>Replay Level</button>
+          </div>
+        </div>
+      )}
+      {!isTitle && scene !== 'black' && scene !== 'sblack' && <button className="skip" onClick={() => setI(list.length - 1)}>Skip</button>}
     </div>
   );
 }

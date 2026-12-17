@@ -9,7 +9,10 @@ import { GHOST_SPEED, TICKS_PER_SEC } from './constants.js';
 let NEXT_ID = 1;
 export class Ghost {
   constructor(recording, startX, startY, slot = 0, corrupt = null, freeze = null) {
-    this.freeze = freeze; // { from, to }: the echo is frozen in place for that window, then resumes
+    // freeze: one { from, to } window or a list of them. The echo stands still inside a window, then resumes
+    // where it left off (so every later action is delayed). kind 'jam' marks signal interference.
+    this.windows = (Array.isArray(freeze) ? freeze : freeze ? [freeze] : []).slice().sort((a, b) => a.from - b.from);
+    this.freeze = this.windows[0] || null;
     this.frozen = false;
     this.id = NEXT_ID++;
     this.recording = recording;
@@ -30,16 +33,24 @@ export class Ghost {
     return this.corrupt ? (this.corrupt.at - tick) / TICKS_PER_SEC : null;
   }
   // Independent of the live player: depends only on the tick.
+  // the freeze window active at `tick` (or null)
+  windowAt(tick) {
+    return this.windows.find((w) => tick >= w.from && tick < w.to) || null;
+  }
   // ticks of freeze remaining (0 when not frozen)
   frozenLeft(tick) {
-    const z = this.freeze;
-    return z && tick >= z.from && tick < z.to ? z.to - tick : 0;
+    const w = this.windowAt(tick);
+    return w ? w.to - tick : 0;
   }
-  // recording time seen by this echo: stalls during the freeze, then continues
+  // recording time seen by this echo: stalls during every window, then continues
   replayTick(tick) {
-    const z = this.freeze;
-    if (!z || tick < z.from) return tick;
-    return tick < z.to ? z.from : tick - (z.to - z.from);
+    let shift = 0;
+    for (const w of this.windows) {
+      if (tick < w.from) break;
+      if (tick < w.to) return w.from - shift;
+      shift += w.to - w.from;
+    }
+    return tick - shift;
   }
   update(tick) {
     this.frozen = this.frozenLeft(tick) > 0;

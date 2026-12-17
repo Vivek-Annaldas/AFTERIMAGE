@@ -16,6 +16,7 @@ export default function IntroScreen({ level, onBegin }) {
         <p className="intro-sub">{level.subtitle}</p>
         <div className="intro-mech"><small>NEW</small><b>{intro.mechanic}</b></div>
         <p className="intro-text">{intro.text}</p>
+        {intro.objective && <p className="intro-obj"><small>OBJECTIVE</small>{intro.objective}</p>}
         {level.dims && <p className="intro-key"><kbd>Q</kbd> switch dimension</p>}
         <button className="btn primary" onClick={onBegin}>Begin</button>
       </div>

@@ -347,5 +347,92 @@ const runAll = (id, skip = []) => {
   check('restart level clears echoes', sim.ghosts.length === 0 && !sim.ai?.present);
 }
 
+// ======================= Expansion 3 (levels 16-20) =========================
+const stand = (sim, px, py) => { sim.player.x = px * 32; sim.player.y = py * 32; sim.player.vx = sim.player.vy = 0; };
+const idle = (sim, n) => { for (let i = 0; i < n && sim.status === 'playing'; i++) sim.step(0); };
+
+// ---- sequence lock: in order opens, wrong order / too slow fails ----------------
+{
+  const A = make(18).sim;
+  const sq = A.puzzle.sequences[0];
+  stand(A, 10.5, 2.5); idle(A, 5); // S1 (dim A)
+  check('L18 first pad in order advances the sequence', sq.idx === 1 && !sq.failed);
+  const B = make(18).sim;
+  stand(B, 13.5, 6.5); idle(B, 5); // S3 first
+  check('L18 wrong order marks the sequence failed (SQ! on)', B.puzzle.sequences[0].failed && B.puzzle.triggers['SQ!'] && !B.puzzle.triggers.SQ);
+  check('L18 failed sequence arms the laser LF', B.puzzle.lasers.find((l) => l.id === 'LF').on);
+  const sim = runAll(18);
+  check('L18 correct sequence + echoes wins', sim.status === 'won');
+  const C = runAll(18, [3]); // drop echo 4 (S2 holder)
+  check('L18 without the S2 echo the player cannot win', C.status !== 'won');
+}
+
+// ---- jam windows on a ghost (multi-window freeze) --------------------------------
+{
+  const sim = runAll(16, [2]);
+  const g = sim.ghosts[1];
+  const w = g.windows.find((x) => x.kind === 'jam');
+  check('L16 echo 2 carries a jam window', !!w && g.windowAt(w.from + 1)?.kind === 'jam' && g.frozenLeft(w.from + 1) > 0);
+  check('L16 replay clock resumes after the jam (shifted)', g.replayTick(w.to + 20) < w.to + 20 && g.replayTick(w.from - 1) === w.from - 1);
+  check('L16 jam only hits echo 2', !sim.ghosts[0].windows.some((x) => x.kind === 'jam'));
+}
+{
+  const sim = runAll(16);
+  check('L16 full solution wins', sim.status === 'won');
+  const bad = runAll(16, [1]);
+  check('L16 without echo 2 the sequence never completes', bad.status !== 'won' && !bad.puzzle.triggers.SQ);
+}
+
+// ---- levers toggle on the rising edge, '!' negation swaps bridges ----------------------
+{
+  const { sim } = make(17);
+  const lv = sim.puzzle.levers[0];
+  stand(sim, lv.cx / 32, lv.cy / 32);
+  const press = () => { sim.step(IN.ACT); sim.step(0); };
+  const before = lv.on; press();
+  check('L17 lever toggles once per press', lv.on === !before);
+  sim.step(IN.ACT); sim.step(IN.ACT); sim.step(IN.ACT);
+  check('L17 holding ACT does not re-toggle', lv.on === before);
+  const b1 = sim.puzzle.bridges.find((b) => b.id === 'b1'), b2 = sim.puzzle.bridges.find((b) => b.id === 'b2');
+  sim.step(0); sim.step(0);
+  check('L17 exactly one of the two bridges is solid', b1.active !== b2.active || (!!b1.on !== !!b2.on));
+}
+{
+  const sim = runAll(17);
+  check('L17 full solution wins', sim.status === 'won');
+  const bad = runAll(17, [1]);
+  check('L17 without the late lever echo the player cannot cross twice', bad.status !== 'won');
+}
+
+// ---- L19: the floor really collapses; echoes are immune ------------------------------------
+{
+  const { sim } = make(19);
+  idle(sim, 700);
+  check('L19 a player who lingers is lost to the collapsing floor', sim.status === 'dead');
+  const win = runAll(19);
+  check('L19 full solution wins before the wave arrives', win.status === 'won' && win.tick < 620);
+  const c = win.collapse[0];
+  check('L19 collapse wave is deterministic and monotonic', win.collapsedAt(1, 1, c.from + 200) && !win.collapsedAt(22, 1, c.from + 1));
+  const late = runAll(19, [1]);
+  check('L19 without the button echo the exit door stays shut', late.status !== 'won');
+}
+
+// ---- L20: the AI sensor needs the right lesson -------------------------------------------------
+{
+  const sim = runAll(20);
+  check('L20 full solution wins', sim.status === 'won');
+  const noLesson = runAll(20, [4]);
+  check('L20 without the AI lesson the barrier stays on and the level is not won', noLesson.status !== 'won' && noLesson.puzzle.lasers.find((l) => l.id === 'LR').on);
+  const lvl20 = lvl(20);
+  check('L20 is a finale gate, not the end of the game', lvl20.finale && lvl20.ending === 'source' && lvl20.id === 20);
+}
+
+// ---- structure: chapter-2 levels are well-formed -----------------------------------------------
+for (const id of [16, 17, 18, 19, 20]) {
+  const L = lvl(id);
+  check(`L${id} has intro (kicker/mechanic/objective/text), outro, theme and hints`, !!(L.intro?.kicker && L.intro.mechanic && L.intro.objective && L.intro.text && L.outro && L.theme?.A && L.hints?.length));
+}
+check('Levels 16-20 have distinct themes', new Set([16, 17, 18, 19, 20].map((i) => JSON.stringify(lvl(i).theme))).size === 5);
+
 console.log(failed ? `\n${failed} FAILED` : '\nall behaviour tests passed');
 process.exit(failed ? 1 : 0);

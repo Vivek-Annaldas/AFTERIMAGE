@@ -46,7 +46,7 @@ export default function MainMenu({ session, onContinue, onLevels, onHow, onSetti
         {finished ? (
           <div className="dash-done">
             <b>You have completed the current AFTERIMAGE story arc.</b>
-            <small>TIMELINE 016 INITIALIZED... <em>AFTERIMAGE WILL RETURN.</em></small>
+            <small>SUBJECT 0000 IS WAITING... <em>NEW LEVELS ARE COMING.</em></small>
           </div>
         ) : (
           <div className="dash-next">

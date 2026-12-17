@@ -430,4 +430,172 @@ export const SCRIPTS = {
       },
     ];
   },
+  16: (b) => {
+    const toDoor = function* () {
+      yield* b.path([[7.5, 7]], 5);
+      yield* b.waitUntil(() => b.door('D1').open, 600);
+      yield* b.path([[9.5, 7]], 5);
+    };
+    return [
+      // echo 1: hold PM so door 1 stays open
+      function* () { yield* b.path([[5.5, 11.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // echo 2 (jammed: everything it does lands 5s late): take pad 1
+      function* () { yield* toDoor(); yield* b.path([[10.5, 2.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // echo 3: wait until pad 1 is lit, then take pad 2
+      function* () {
+        yield* toDoor();
+        yield* b.path([[10.5, 7]], 5);
+        yield* b.waitUntil(() => b.pz().isActive('P1'), 900);
+        yield* b.path([[10.5, 11.5]], 5); yield* b.wait(10); yield* b.commit();
+      },
+      // present: wait for pad 2, cross the first beam, take pad 3, then time the last beam
+      function* () {
+        yield* toDoor();
+        yield* b.path([[12.5, 7]], 5);
+        yield* b.waitUntil(() => b.pz().isActive('P2'), 900);
+        yield* b.laserWindow('LG', 60);
+        yield* b.path([[17.5, 6.5]], 5);
+        yield* b.waitUntil(() => b.door('DS').open, 300);
+        yield* b.laserWindow('LE', 50);
+        yield* b.path([[22.5, 7]], 6); yield* b.wait(30);
+      },
+    ];
+  },
+  17: (b) => {
+    // cross: wait for the near half, stand in the overlap, wait for the swap, walk off the far half
+    const cross = function* () {
+      yield* b.path([[1.5, 7], [8.5, 7]], 5);
+      yield* b.waitUntil(() => b.bridge('b1').active, 1200);
+      yield* b.go(12, 7, 5);
+      yield* b.waitUntil(() => b.bridge('b2').active, 1200);
+      yield* b.path([[16.5, 7]], 5);
+    };
+    return [
+      // echo 1: flip the lever early (raises the near half)
+      function* () { yield* b.path([[3.5, 2.5]], 4); yield* b.press(10); yield* b.commit(); },
+      // echo 2: wait, then flip it back at t=400 (swaps the halves)
+      function* () {
+        yield* b.path([[3.5, 2.5]], 4);
+        yield* b.waitUntil(() => b.sim().tick >= 400, 900);
+        yield* b.press(10); yield* b.commit();
+      },
+      // echo 3: cross, slip into B, hold the B-only plate
+      function* () { yield* cross(); yield* b.flip(); yield* b.path([[20.5, 2.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // echo 4: cross, hold the A-only plate
+      function* () { yield* cross(); yield* b.path([[20.5, 11.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // present
+      function* () {
+        yield* cross();
+        yield* b.path([[19.5, 7]], 5);
+        yield* b.waitUntil(() => b.door('DX').open, 600);
+        yield* b.path([[22.5, 7]], 6); yield* b.wait(30);
+      },
+    ];
+  },
+  18: (b) => {
+    const toDoor = function* () {
+      yield* b.path([[7.5, 7]], 5);
+      yield* b.waitUntil(() => b.door('D1').open, 900);
+      yield* b.path([[9.5, 7]], 5);
+    };
+    return [
+      // echoes 1+2: hold the two plates of stage 1
+      function* () { yield* b.path([[3.5, 2.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      function* () { yield* b.path([[3.5, 10.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // echo 3: pad 1
+      function* () { yield* toDoor(); yield* b.path([[10.5, 2.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // echo 4: wait for pad 1, flip to B, pad 2
+      function* () {
+        yield* toDoor();
+        yield* b.path([[10.5, 7]], 5);
+        yield* b.waitUntil(() => b.pz().isActive('S1'), 900);
+        yield* b.flip();
+        yield* b.path([[10.5, 10.5]], 5); yield* b.wait(10); yield* b.commit();
+      },
+      // present: wait for pad 2, take pad 3, through door 2, button, time the beam, through the timed door
+      function* () {
+        yield* toDoor();
+        yield* b.path([[11.5, 7]], 5);
+        yield* b.waitUntil(() => b.pz().isActive('S2'), 900);
+        yield* b.path([[13.5, 6.5]], 5);
+        yield* b.waitUntil(() => b.door('D2').open, 300);
+        yield* b.path([[15.5, 7], [17.5, 7], [18.5, 11.5]], 5);
+        yield* b.press(8);
+        yield* b.path([[18.2, 7.5]], 5);
+        yield* b.laserWindow('LC', 45);
+        yield* b.path([[20.5, 7]], 5);
+        yield* b.waitUntil(() => b.door('DE').open, 300);
+        yield* b.path([[22.5, 7]], 6); yield* b.wait(30);
+      },
+    ];
+  },
+  19: (b) => {
+    const toDoor = function* () {
+      yield* b.path([[7.5, 7]], 5);
+      yield* b.waitUntil(() => b.door('D1').open, 600);
+      yield* b.path([[9.5, 7]], 5);
+    };
+    // through the middle room, the timed east door and the second beam
+    const run = function* () {
+      yield* toDoor();
+      yield* b.path([[12.5, 7]], 5);
+      yield* b.laserWindow('L1', 40);
+      yield* b.path([[15.5, 7]], 5);
+      yield* b.waitUntil(() => b.door('D2').open, 300);
+      yield* b.path([[17.4, 7]], 5);
+      yield* b.laserWindow('L2', 40);
+    };
+    return [
+      // echo 1: hold P1 so door 1 stays open (commit long before the wave arrives)
+      function* () { yield* b.path([[3.5, 2.5]], 5); yield* b.wait(6); yield* b.commit(); },
+      // echo 2: press the button; the east door stays open for 2.5s afterwards
+      function* () { yield* toDoor(); yield* b.path([[11.5, 3.5]], 4); yield* b.press(6); yield* b.commit(); },
+      // echo 3: inside the window, past both beams, to P3 (kills the wall beam)
+      function* () { yield* run(); yield* b.path([[19.5, 2.5]], 5); yield* b.wait(6); yield* b.commit(); },
+      // present: the same run, then wait for the wall beam to die and take the exit before the wave
+      function* () {
+        yield* run();
+        yield* b.path([[20.4, 7]], 5);
+        yield* b.waitUntil(() => !b.laser('LR').on, 400);
+        yield* b.path([[22.5, 7]], 6); yield* b.wait(20);
+      },
+    ];
+  },
+  20: (b) => {
+    // the bridge is up only while both memories glow: cross early, then wait on the far side
+    const cross = function* () {
+      yield* b.path([[1.5, 7], [8.4, 7]], 5);
+      yield* b.waitUntil(() => b.bridge('b1').active, 1200);
+      yield* b.path([[15.5, 7]], 6);
+    };
+    return [
+      // echo 1: wake crystal 1
+      function* () { yield* b.path([[3.5, 3.5]], 5); yield* b.wait(4); yield* b.press(10); yield* b.commit(); },
+      // echo 2: wake crystal 2 while crystal 1 glows
+      function* () {
+        yield* b.path([[3.5, 10.5]], 5);
+        yield* b.waitUntil(() => b.pz().isActive('cA'), 900);
+        yield* b.wait(6); yield* b.press(10); yield* b.commit();
+      },
+      // echo 3 (jammed): cross, slip into B, take pad 1
+      function* () { yield* cross(); yield* b.flip(); yield* b.path([[16.5, 2.5]], 5); yield* b.wait(6); yield* b.commit(); },
+      // echo 4: cross, wait for pad 1 to light, take pad 2
+      function* () {
+        yield* cross();
+        yield* b.waitUntil(() => b.pz().isActive('S1'), 1200);
+        yield* b.path([[16.5, 11.5]], 5); yield* b.wait(6); yield* b.commit();
+      },
+      // echo 5 (the AI's last lesson): stand at the mirror of its sensor
+      function* () { yield* b.path([[4.5, 10.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // present: cross early, wait for pad 2, time the beam, take pad 3, through the opened door
+      function* () {
+        yield* cross();
+        yield* b.waitUntil(() => b.pz().isActive('S2'), 1500);
+        yield* b.laserWindow('LC', 40);
+        yield* b.path([[19.5, 6.5]], 5);
+        yield* b.waitUntil(() => b.door('DX').open && !b.laser('LR').on, 600);
+        yield* b.path([[22.5, 7]], 6); yield* b.wait(30);
+      },
+    ];
+  },
 };

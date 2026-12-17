@@ -1,6 +1,6 @@
 import React from 'react';
 
-export default function LevelComplete({ result, last, onNext, onReplay, onMenu }) {
+export default function LevelComplete({ result, last, outro, onNext, onReplay, onMenu }) {
   return (
     <div className="overlay win">
       <div className="rings" aria-hidden><i /><i /><i /></div>
@@ -15,7 +15,8 @@ export default function LevelComplete({ result, last, onNext, onReplay, onMenu }
           <div><small>TIMELINES</small><b>{result.timelines}</b><em>par {result.par}</em></div>
         </div>
         {result.record && <p className="record">New best!</p>}
-        {last && <p>You solved every loop. Your past selves are proud.</p>}
+        {outro && <p className="outro"><small>STORY</small>{outro}</p>}
+        {last && <p className="outro-more">You have reached the end of the available levels. More are coming.</p>}
         {!last && <button className="btn primary" onClick={onNext}>Next Level</button>}
         <button className={`btn ${last ? 'primary' : ''}`} onClick={onReplay}>Replay</button>
         <button className="btn" onClick={onMenu}>Main Menu</button>

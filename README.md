@@ -1,11 +1,11 @@
 # AFTERIMAGE - Play With Your Past Self
 
 React + Vite + Phaser 2D puzzle game with a small **Node.js + Express + MongoDB** backend.
-Every 30-second timeline becomes a ghost that replays your exact movements. **15 levels**, email/password accounts,
+Every 30-second timeline becomes a ghost that replays your exact movements. **20 levels in two chapters (The Facility 1-15, Beyond the Echoes 16-20)**, email/password accounts,
 progress saved per account, Continue Game, expandable level registry. No Firebase, no Google login, no guest mode.
 
 ## How it works
-- A new player registers (full name, email, password) and starts at Level 1; Levels 2-15 are locked.
+- A new player registers (full name, email, password) and starts at Level 1; every later level is locked.
 - Logging in again (any device) restores the saved progress and Continue Game goes to the next unlocked level.
 - The session is an **httpOnly cookie** holding a signed JWT (30 days, survives refresh). Passwords are hashed with bcrypt.
 - Progress is stored in MongoDB per user id and saved automatically on level start/completion, on tab hide/close and when the network returns.
@@ -54,7 +54,11 @@ progresses { userId (unique), rev, data (authoritative save: levels{id:{done,bes
 - Unlocks are **derived** from the level registry (`src/progress/registry.js`) and the completed list: a level is open only if all earlier levels are done.
 - The server re-validates every save: completions that skip a level are dropped, numbers clamped, unknown fields ignored. Merges are monotonic
   (completions/best times/playtime only improve) and revision-checked, so a stale or empty save can never overwrite newer progress.
-- Adding Levels 16-20 = append level objects (+ a chapter entry) in `levels.js`/`registry.js`; existing accounts are not reset and finished players get the new level unlocked.
+- Adding Levels 21-25 = append level objects in `src/game/levels.js` (set `chapter`, `theme`, `intro`, `outro`) and, for a new chapter, an entry in `CHAPTERS` in `src/progress/registry.js`; add a solution to `tests/bot.mjs`. Nothing else hardcodes a level count; existing accounts are not reset and finished players get the new level unlocked automatically.
+
+## Chapter 2 - Beyond the Echoes (Levels 16-20)
+New mechanics (all data-driven in level objects): `jam` (signal static freezes chosen echoes for a time window), `sequences` (pads that must be activated in order, within a time limit; failure publishes `<id>!`), `levers` (toggle on ACT), `'!ID'` trigger negation, `collapse` (a sweeping floor collapse that only the live player suffers), and per-level `theme` palettes.
+16 The Forgotten Signal - jammed echo, ordered pads. 17 Fractured Reality - lever-swapped bridges across dimensions. 18 The Echo Experiment - multi-stage sequence + dimension pads. 19 Collapse of Time - collapsing floor + timed beams. 20 The Source Code - crystals, AI lesson, jam, 5 echoes; its ending leaves the story open (not the end of the game).
 
 ## Security
 bcrypt (cost 12) hashing; JWT in an httpOnly SameSite=Lax (Secure in production) cookie; token versioning (a password reset logs out every device);

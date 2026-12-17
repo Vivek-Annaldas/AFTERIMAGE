@@ -189,6 +189,11 @@ export class GameScene extends Phaser.Scene {
           this.burst(this.goldFx, e.x, e.y, 90); this.shake(400, 0.008); this.flash = 0.5;
           this.cameras.main.zoomTo(1.08, 900, 'Sine.easeInOut');
           break;
+        case 'lever': audio.play('button'); this.burst(this.sparks, e.x, e.y, 12); this.shake(70, 0.002); break;
+        case 'seq-step': audio.play('plateOn'); this.burst(this.sparks, e.x, e.y, 10); this.ctrl.toast(`SEQUENCE ${e.step}/${e.of}`.trim()); break;
+        case 'seq-fail': audio.play('reject'); this.burst(this.redFx, e.x, e.y, 14); this.ctrl.toast(e.late ? 'TOO SLOW - SEQUENCE RESET' : 'OUT OF SEQUENCE'); break;
+        case 'seq-done': audio.play('latch'); this.burst(this.goldFx, e.x, e.y, 24); this.shake(160, 0.004); this.ctrl.toast('SEQUENCE COMPLETE'); break;
+        case 'collapse-start': audio.play('trap'); this.shake(500, 0.006); this.ctrl.toast('THE FLOOR IS COLLAPSING'); break;
         case 'failed': this.ctrl.onFailed(); break;
         default:
       }
