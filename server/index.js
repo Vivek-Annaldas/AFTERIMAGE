@@ -6,7 +6,7 @@ import { loadConfig } from './config.js';
 import { connectMongo, createMongoRepo } from './mongoRepo.js';
 import { createMailer } from './mailer.js';
 import { createApp } from './app.js';
-
+//nothing
 const config = loadConfig();
 const dist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 
