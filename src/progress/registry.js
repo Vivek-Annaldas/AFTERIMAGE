@@ -6,7 +6,8 @@ import { LEVELS } from '../game/levels.js';
 export const CHAPTERS = [
   { id: 1, name: 'The Facility', blurb: 'Escape the experiment.' },
   { id: 2, name: 'Beyond the Echoes', blurb: 'Something is rewriting your echoes.' },
-  // { id: 3, name: '...', blurb: '...' }  <- next story arc: append its levels with chapter: 3
+  { id: 3, name: 'The Architect', blurb: 'Someone built this loop.' },
+  // { id: 4, name: '...', blurb: '...' }  <- next story arc: append its levels with chapter: 4
 ];
 
 export const registry = {

@@ -70,6 +70,20 @@ export class PuzzleManager {
     this.sequences = (level.sequences || []).map((q) => ({
       id: q.id, steps: q.steps, within: q.within || Infinity, idx: 0, last: -1, done: false, failed: false, prev: {},
     }));
+    // observation zones: a trigger that is on while the NUMBER of players / echoes inside the rectangle is within
+    // [min,max]. `slots` limits which echoes are counted. The facility AI is never counted.
+    this.observers = (level.observers || []).map((o) => ({
+      id: o.id, dim: o.dim, slots: o.slots || null,
+      players: o.players || [0, Infinity], echoes: o.echoes || [0, Infinity],
+      rect: rectOf(o), np: 0, ne: 0, active: false,
+    }));
+    // movers: structures that slide between their home rect and `to` while their trigger condition holds.
+    // solid movers block like walls (never closing on the player); others are floors that carry whoever stands on them.
+    this.movers = (level.movers || []).map((m) => ({
+      id: m.id, dim: m.dim, solid: m.solid !== false && !m.floor, when: m.when || [], mode: m.mode || 'all',
+      time: m.time || 60, a: { x: m.x * TILE, y: m.y * TILE }, b: { x: m.to[0] * TILE, y: m.to[1] * TILE },
+      w: m.w * TILE, h: m.h * TILE, prog: 0, x: m.x * TILE, y: m.y * TILE,
+    }));
     this.nodes = (level.nodes || []).map((n) => ({
       id: n.id, dim: n.dim, slot: n.slot, cx: (n.x + 0.5) * TILE, cy: (n.y + 0.5) * TILE,
       carry: n.carry || 420, active: false,
@@ -116,16 +130,20 @@ export class PuzzleManager {
     this.exit = rectOf(level.exit);
     this.exitDim = level.exit.dim;
     this.triggers = {};
+    this.pending = [];
     this.reset();
   }
 
   reset() {
     this.triggers = {};
+    this.pending = [];
     this.plates.forEach((p) => ((p.active = false), (p.by = null)));
     this.buttons.forEach((b) => ((b.timer = 0), (b.active = false)));
     this.crystals.forEach((c) => ((c.timer = 0), (c.active = false), (c.rejecting = false)));
     this.bridges.forEach((b) => (b.active = false));
     this.nodes.forEach((n) => (n.active = false));
+    this.observers.forEach((o) => ((o.active = false), (o.np = 0), (o.ne = 0)));
+    this.movers.forEach((m) => ((m.prog = 0), (m.x = m.a.x), (m.y = m.a.y)));
     this.levers.forEach((l) => { const o = (this.level.levers || []).find((q) => q.id === l.id); l.on = !!o.start; l.spin = 0; });
     this.leverHeld.clear();
     this.sequences.forEach((q) => { q.idx = 0; q.last = -1; q.done = false; q.failed = false; q.prev = {}; });
@@ -169,9 +187,32 @@ export class PuzzleManager {
     }
   }
 
+  moverRect(m) { return { x: m.x, y: m.y, w: m.w, h: m.h }; }
+
+  // Movers react to the triggers of the PREVIOUS tick (deterministic), glide at 1/time per tick, carry the player
+  // standing on a floor mover, and a solid mover never advances into the player.
+  advanceMovers(player) {
+    for (const m of this.movers) {
+      const states = m.when.map((id) => this.on(this.triggers, id));
+      const want = !m.when.length ? false : m.mode === 'any' ? states.some(Boolean) : states.every(Boolean);
+      const target = want ? 1 : 0;
+      if (m.prog === target) continue;
+      const nprog = Math.max(0, Math.min(1, m.prog + (target > m.prog ? 1 : -1) / m.time));
+      const nx = m.a.x + (m.b.x - m.a.x) * nprog, ny = m.a.y + (m.b.y - m.a.y) * nprog;
+      if (m.solid && player && sees(m, player.dim) && overlap(playerBox(player.x, player.y), { x: nx, y: ny, w: m.w, h: m.h })) continue;
+      if (!m.solid && player && sees(m, player.dim) && inside(player.x, player.y, this.moverRect(m))) {
+        player.x += nx - m.x; player.y += ny - m.y;
+      }
+      if (m.prog === 0 && nprog > 0 || m.prog === 1 && nprog < 1) this.pending.push({ type: 'mover-go', id: m.id, x: nx + m.w / 2, y: ny + m.h / 2 });
+      m.prog = nprog; m.x = nx; m.y = ny;
+      if (nprog === 0 || nprog === 1) this.pending.push({ type: 'mover-done', id: m.id, x: nx + m.w / 2, y: ny + m.h / 2 });
+    }
+  }
+
   // Is there something to stand on over the void at (x,y) for an actor in `dim`?
   onPlatform(x, y, dim = 'A') {
     return (
+      this.movers.some((m) => !m.solid && sees(m, dim) && inside(x, y, this.moverRect(m))) ||
       this.platforms.some((p) => sees(p, dim) && inside(x, y, { x: p.x, y: p.y, w: p.w, h: p.h })) ||
       this.bridges.some((b) => b.active && sees(b, dim) && inside(x, y, b.rect))
     );
@@ -188,6 +229,8 @@ export class PuzzleManager {
   centerOf(id) {
     const p = this.plates.find((o) => o.id === id);
     if (p) return { x: p.rect.x + p.rect.w / 2, y: p.rect.y + p.rect.h / 2 };
+    const ob = this.observers.find((q) => q.id === id);
+    if (ob) return { x: ob.rect.x + ob.rect.w / 2, y: ob.rect.y + ob.rect.h / 2 };
     const o = this.buttons.find((q) => q.id === id) || this.crystals.find((q) => q.id === id) || this.levers.find((q) => q.id === id) || this.nodes.find((q) => q.id === id);
     return o ? { x: o.cx, y: o.cy } : { x: 0, y: 0 };
   }
@@ -200,7 +243,7 @@ export class PuzzleManager {
   on(trig, ref) { return ref[0] === '!' ? !trig[ref.slice(1)] : !!trig[ref]; }
 
   isActive(id) {
-    return !!(this.levers.find((o) => o.id === id)?.on || this.sequences.find((o) => o.id === id)?.done || this.nodes.find((o) => o.id === id)?.active || this.crystals.find((o) => o.id === id)?.active || this.buttons.find((o) => o.id === id)?.active || this.plates.find((o) => o.id === id)?.active);
+    return !!(this.observers.find((o) => o.id === id)?.active || this.levers.find((o) => o.id === id)?.on || this.sequences.find((o) => o.id === id)?.done || this.nodes.find((o) => o.id === id)?.active || this.crystals.find((o) => o.id === id)?.active || this.buttons.find((o) => o.id === id)?.active || this.plates.find((o) => o.id === id)?.active);
   }
 
   // Environmental door cycle: open during window [open[0], open[1]) of each period.
@@ -217,13 +260,14 @@ export class PuzzleManager {
     const box = playerBox(cx, cy);
     return (
       this.doors.some((d) => !d.open && sees(d, dim) && overlap(box, d.rect)) ||
+      this.movers.some((m) => m.solid && sees(m, dim) && overlap(box, this.moverRect(m))) ||
       this.walls.some((w) => sees(w, dim) && overlap(box, w.rect))
     );
   }
 
   // actors: [{x,y,act,dim,slot,isGhost}] ; player is actors[0] when present
   update(t, actors, player) {
-    const events = [];
+    const events = this.pending.splice(0);
 
     // relay energy: decays, is gained at nodes and handed from one echo to another
     for (const [k, v] of this.charge) { if (v <= 1) this.charge.delete(k); else this.charge.set(k, v - 1); }
@@ -351,8 +395,21 @@ export class PuzzleManager {
     }
     for (const k of [...this.leverHeld.keys()]) if (!seen.has(k)) this.leverHeld.delete(k);
 
+    // observation zones
+    for (const o of this.observers) {
+      let np = 0, ne = 0;
+      for (const a of actors) {
+        if (a.isAI || !sees(o, a.dim) || !inside(a.x, a.y, o.rect)) continue;
+        if (a.isGhost) { if (!o.slots || o.slots.includes(a.slot)) ne++; } else np++;
+      }
+      const on = np >= o.players[0] && np <= o.players[1] && ne >= o.echoes[0] && ne <= o.echoes[1];
+      if (on !== o.active) events.push({ type: on ? 'observer-on' : 'observer-off', id: o.id, x: o.rect.x + o.rect.w / 2, y: o.rect.y + o.rect.h / 2 });
+      o.np = np; o.ne = ne; o.active = on;
+    }
+
     // trigger table
     const trig = {};
+    for (const o of this.observers) trig[o.id] = o.active;
     for (const p of this.plates) trig[p.id] = p.active;
     for (const b of this.buttons) trig[b.id] = b.active;
     for (const c of this.crystals) trig[c.id] = c.active;

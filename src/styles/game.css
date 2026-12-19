@@ -281,7 +281,10 @@ kbd { background: #0e1a44; border: 1px solid var(--cyan); border-radius: 4px; pa
 @keyframes newRow { 0% { opacity: 0; } 20%, 100% { opacity: 1; } }
 .mrow.new { animation: rowIn .6s ease 3.2s forwards; }
 @keyframes rowIn { to { opacity: 1; text-shadow: 0 0 14px var(--cyan); } }
-.ending.s-black, .ending.s-sblack { background: #000; }
+.ending.s-black, .ending.s-sblack, .ending.s-ablack { background: #000; }
+.signal { display: flex; align-items: center; justify-content: center; gap: 4px; height: 90px; margin-bottom: 18px; }
+.signal i { display: block; width: 5px; background: linear-gradient(#7df9ff, #ff6ad5); border-radius: 2px; animation: sig 1.1s ease-in-out infinite; opacity: .85; }
+@keyframes sig { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
 .ending .term .mrow em { color: #ffd36b; }
 .ending .returns { letter-spacing: .22em; font-size: clamp(24px, 5vw, 46px); color: var(--text); text-shadow: 0 0 30px var(--cyan); animation: introIn 2s ease both; }
 .auth-stack label.row{flex-direction:row;justify-content:space-between;align-items:center}

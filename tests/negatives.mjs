@@ -434,5 +434,182 @@ for (const id of [16, 17, 18, 19, 20]) {
 }
 check('Levels 16-20 have distinct themes', new Set([16, 17, 18, 19, 20].map((i) => JSON.stringify(lvl(i).theme))).size === 5);
 
+// ======================= Expansion 4 (levels 21-25, Chapter 5) =========================
+const overlapBox = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const finals = (id) => { const sim = runAll(id); return sim; };
+
+// ---- observation zones count bodies exactly ------------------------------------------------------------
+{
+  const { sim, bot } = make(21);
+  const sc = SCRIPTS[21](bot);
+  runTimeline(sim, sc[0]());
+  idle(sim, 300);
+  check('L21 one echo in zone 1 opens door 1', sim.puzzle.isActive('Z1') && sim.puzzle.doors.find((d) => d.id === 'D1').open);
+  sim.restartTimeline();
+  runTimeline(sim, sc[0]()); // a second echo in the same zone: "exactly one" is broken
+  idle(sim, 400);
+  check('L21 two echoes in zone 1 (exactly-one) closes door 1', !sim.puzzle.isActive('Z1') && !sim.puzzle.doors.find((d) => d.id === 'D1').open);
+}
+{
+  const { sim, bot } = make(21);
+  const sc = SCRIPTS[21](bot);
+  runTimeline(sim, sc[0]()); runTimeline(sim, sc[1]()); runTimeline(sim, sc[2]());
+  idle(sim, 500);
+  check('L21 exactly two echoes switch the first beam off', sim.puzzle.isActive('Z2') && !sim.puzzle.lasers.find((l) => l.id === 'LG').on);
+  sim.restartTimeline();
+  runTimeline(sim, sc[2]()); // a third echo in zone 2
+  idle(sim, 700);
+  check('L21 a third echo in zone 2 breaks the count: beam back on', !sim.puzzle.isActive('Z2') && sim.puzzle.lasers.find((l) => l.id === 'LG').on);
+}
+{
+  const sim = runAll(21, [4]);
+  check('L21 a lone echo in the last zone is not enough (player must be there too)', !sim.puzzle.isActive('Z3'));
+  const full = runAll(21);
+  check('L21 full solution wins', full.status === 'won');
+  const noPlayerZone = make(21); const sc = SCRIPTS[21](noPlayerZone.bot);
+  for (let i = 0; i < 4; i++) runTimeline(noPlayerZone.sim, sc[i]());
+  idle(noPlayerZone.sim, 800);
+  check('L21 final door stays shut while only the echo stands in zone 3', !noPlayerZone.sim.puzzle.doors.find((d) => d.id === 'DX').open);
+}
+
+// ---- L22: false memories ---------------------------------------------------------------------------------
+{
+  const L = lvl(22);
+  const real = (x, y) => L.map[y][x];
+  const lies = L.mirage.every((m) => { for (let y = m.y; y < m.y + m.h; y++) for (let x = m.x; x < m.x + m.w; x++) { if (m.show === 'floor' ? real(x, y) !== 'v' : real(x, y) !== '.') return false; } return true; });
+  check('L22 every shimmering "floor" tile is really void and every shimmering "void" tile is really floor', lies);
+  const decoysOk = L.decoys.every((d) => !L.plates.some((p) => p.x === d.x && p.y === d.y) && real(d.x, d.y) !== '#');
+  check('L22 decoy plates are not real plates', decoysOk);
+  const a = make(22).sim; stand(a, 13.5, 6.5); idle(a, 3);
+  check('L22 stepping on a shimmering floor drops you into the void', a.status === 'dead' && a.reason === 'fell');
+  const b2 = make(22).sim; stand(b2, 11.5, 4.5); idle(b2, 3);
+  check('L22 a shimmering "void" tile is actually safe floor', b2.status === 'playing');
+  const sim = runAll(22);
+  check('L22 full solution wins', sim.status === 'won');
+  // false memory: echo 2 slides off its plate at the scripted tick - deterministic
+  const { sim: s2, bot } = make(22); const sc = SCRIPTS[22](bot);
+  runTimeline(s2, sc[0]()); runTimeline(s2, sc[1]());
+  const c = lvl(22).corrupt[0];
+  let before = false, after = true;
+  for (let i = 0; i < c.at + 40; i++) {
+    s2.step(0);
+    if (s2.tick === c.at - 5) before = s2.puzzle.isActive('P2');
+    if (s2.tick === c.at + 30) after = s2.puzzle.isActive('P2');
+  }
+  check('L22 echo 2 holds its plate until its memory breaks, then drops it', before && !after);
+  const late = runAll(22); // the same plan, but linger: finish only after the glitch
+  const { sim: s3, bot: b3 } = make(22); const sc3 = SCRIPTS[22](b3);
+  runTimeline(s3, sc3[0]()); runTimeline(s3, sc3[1]()); runTimeline(s3, sc3[2]());
+  idle(s3, c.at + 60 - s3.tick);
+  check('L22 once echo 2 has glitched the red wall is back on (the player must beat the clock)', s3.puzzle.lasers.find((l) => l.id === 'LR').on);
+}
+
+// ---- L23: moving structures ------------------------------------------------------------------------------
+{
+  const { sim, bot } = make(23);
+  const sc = SCRIPTS[23](bot);
+  const F1 = sim.puzzle.movers.find((m) => m.id === 'F1');
+  runTimeline(sim, sc[0]());
+  idle(sim, 300);
+  check('L23 floor F1 slides out only while plate A is held', F1.prog === 1 && F1.x === 10 * 32);
+  sim.puzzle.triggers.PA = false; for (let i = 0; i < 70; i++) sim.puzzle.advanceMovers(null);
+  check('L23 floor F1 glides back when the plate is released', F1.prog === 0);
+  sim.restartTimeline();
+  check('L23 restart resets the movers', F1.prog === 0 && F1.x === 7 * 32);
+}
+{
+  const { sim } = make(23);
+  const F1 = sim.puzzle.movers.find((m) => m.id === 'F1');
+  stand(sim, 7.5, 6.5); sim.puzzle.triggers.PA = true;
+  for (let i = 0; i < 80; i++) sim.puzzle.advanceMovers(sim.player);
+  check('L23 a floor mover carries the player standing on it', F1.prog === 1 && sim.player.x > 10 * 32 && sim.player.x < 12 * 32);
+}
+{
+  const { sim } = make(23);
+  const W1 = sim.puzzle.movers.find((m) => m.id === 'W1');
+  sim.puzzle.triggers.PB = true; for (let i = 0; i < 100; i++) sim.puzzle.advanceMovers(null);
+  check('L23 shutter W1 retracts while plate B is held', W1.prog === 1 && !sim.puzzle.doorBlocks(14.5 * 32, 6.5 * 32));
+  stand(sim, 14.5, 6.5); sim.puzzle.triggers.PB = false;
+  for (let i = 0; i < 400; i++) sim.puzzle.advanceMovers(sim.player);
+  check('L23 a closing shutter never crushes the player standing in it', !overlapBox({ x: W1.x, y: W1.y, w: W1.w, h: W1.h }, { x: sim.player.x - 9, y: sim.player.y - 9, w: 18, h: 18 }));
+  const { sim: s2 } = make(23); s2.puzzle.triggers.PB = false; for (let i = 0; i < 10; i++) s2.puzzle.advanceMovers(null);
+  check('L23 shutter blocks the doorway by default', s2.puzzle.doorBlocks(14.5 * 32, 6.5 * 32));
+}
+{
+  const win = runAll(23);
+  check('L23 full solution wins', win.status === 'won');
+  const noButton = runAll(23, [3]);
+  check('L23 without echo 4 pressing the control node the red wall stays on', noButton.status !== 'won');
+  const { sim, bot } = make(23); const sc = SCRIPTS[23](bot);
+  runTimeline(sim, sc[1]());   // echo 2 recorded WITHOUT echo 1: nobody holds plate A
+  check('L23 order matters: with nobody holding plate A the floor never comes and the rider falls', sim.status === 'dead' && sim.reason === 'fell');
+}
+
+// ---- L24: the perfect loop ---------------------------------------------------------------------------------
+{
+  const { sim, bot } = make(24); const sc = SCRIPTS[24](bot);
+  for (let i = 0; i < 3; i++) runTimeline(sim, sc[i]());
+  idle(sim, 700);
+  const LV = sim.puzzle.levers[0];
+  check('L24 echo 3 pulls the lever and the floor stays across', LV.on && sim.puzzle.movers[0].prog === 1);
+  sim.restartTimeline();
+  check('L24 the lever and floor reset with the timeline', !sim.puzzle.levers[0].on && sim.puzzle.movers[0].prog === 0);
+}
+{
+  const { sim, bot } = make(24); const sc = SCRIPTS[24](bot);
+  for (let i = 0; i < 4; i++) runTimeline(sim, sc[i]());
+  const g4 = sim.ghosts[3];
+  check('L24 echo 4 carries a signal jam', g4.windows.some((w) => w.kind === 'jam') && g4.replayTick(500) < 500);
+  const q = sim.puzzle.sequences[0];
+  stand(sim, 19.5, 3.5); idle(sim, 3);
+  check('L24 pressing pad 3 first spoils the sequence', q.failed && !q.done);
+}
+{
+  const win = runAll(24);
+  check('L24 full solution wins', win.status === 'won');
+  const { sim, bot } = make(24); const sc = SCRIPTS[24](bot);
+  for (let i = 0; i < 5; i++) runTimeline(sim, sc[i]());
+  stand(sim, 19.5, 9.5); idle(sim, 900);
+  check('L24 zone 3 alone does not open the exit door: pad 3 was never pressed', !sim.puzzle.doors.find((d) => d.id === 'DX').open && sim.puzzle.isActive('Z3') === true && !sim.puzzle.sequences[0].done);
+}
+
+// ---- L25: plate, then zone, then sensor ------------------------------------------------------------------
+{
+  const win = runAll(25);
+  check('L25 full solution wins', win.status === 'won');
+  const { sim, bot } = make(25); const sc = SCRIPTS[25](bot);
+  for (let i = 0; i < 3; i++) runTimeline(sim, sc[i]()); // crystals + the zone echo only: the plate is never pressed
+  const q = sim.puzzle.sequences[0];
+  stand(sim, 13.5, 3.5); idle(sim, 1500); // the player sits in the zone from tick 0; the echo arrives later
+  check('L25 stepping into the zone before the plate spoils the sequence', q.failed && !q.done);
+}
+{
+  // the sensor only answers the AI
+  const { sim } = make(25); stand(sim, 19.5, 10.5); idle(sim, 10);
+  check('L25 the red sensor ignores the player', !sim.puzzle.isActive('X'));
+  // a hasty echo 5 (no wait) makes the sensor fire before the zone: wrong order
+  const { sim: s, bot } = make(25); const sc = SCRIPTS[25](bot);
+  for (let i = 0; i < 4; i++) runTimeline(s, sc[i]());
+  runTimeline(s, (function* () { yield* bot.path([[4.5, 10.5]], 5); yield* bot.wait(10); yield* bot.commit(); })());
+  runTimeline(s, sc[5]());
+  check('L25 a hasty last lesson (sensor too early) cannot win', s.status !== 'won');
+  const noLesson = runAll(25, [4]);
+  check('L25 without the AI lesson the exit stays shut', noLesson.status !== 'won');
+}
+
+// ---- determinism of the new chapter ----------------------------------------------------------------------------------
+for (const id of [21, 22, 23, 24, 25]) {
+  const a = runAll(id), b = runAll(id);
+  const same = a.status === b.status && a.tick === b.tick && a.ghosts.length === b.ghosts.length &&
+    a.ghosts.every((g, i) => g.recording.length === b.ghosts[i].recording.length && [0, 100, 300, 600].every((t) => { const f = g.recording.frame(Math.min(t, g.recording.length - 1)), h = b.ghosts[i].recording.frame(Math.min(t, g.recording.length - 1)); return f.x === h.x && f.y === h.y && f.act === h.act; }));
+  check(`L${id} replay is deterministic (two full runs identical)`, same);
+}
+for (const id of [21, 22, 23, 24, 25]) {
+  const L = lvl(id);
+  check(`L${id} has intro (kicker/mechanic/objective/text), outro, theme, hints and chapter 3`, !!(L.chapter === 3 && L.intro?.kicker && L.intro.mechanic && L.intro.objective && L.intro.text && L.outro && L.theme?.A && L.hints?.length));
+}
+check('Levels 21-25 have distinct themes', new Set([21, 22, 23, 24, 25].map((i) => JSON.stringify(lvl(i).theme))).size === 5);
+check('Level 25 is a chapter milestone, not the end of the game', lvl(25).ending === 'architect' && lvl(25).finale && !/THE END|GAME COMPLETED/i.test(JSON.stringify(lvl(25))));
+
 console.log(failed ? `\n${failed} FAILED` : '\nall behaviour tests passed');
 process.exit(failed ? 1 : 0);

@@ -1,7 +1,7 @@
 # AFTERIMAGE - Play With Your Past Self
 
 React + Vite + Phaser 2D puzzle game with a small **Node.js + Express + MongoDB** backend.
-Every 30-second timeline becomes a ghost that replays your exact movements. **20 levels in two chapters (The Facility 1-15, Beyond the Echoes 16-20)**, email/password accounts,
+Every 30-second timeline becomes a ghost that replays your exact movements. **25 levels in three chapters (The Facility 1-15, Beyond the Echoes 16-20, The Architect 21-25)**, email/password accounts,
 progress saved per account, Continue Game, expandable level registry. No Firebase, no Google login, no guest mode.
 
 ## How it works
@@ -54,7 +54,7 @@ progresses { userId (unique), rev, data (authoritative save: levels{id:{done,bes
 - Unlocks are **derived** from the level registry (`src/progress/registry.js`) and the completed list: a level is open only if all earlier levels are done.
 - The server re-validates every save: completions that skip a level are dropped, numbers clamped, unknown fields ignored. Merges are monotonic
   (completions/best times/playtime only improve) and revision-checked, so a stale or empty save can never overwrite newer progress.
-- Adding Levels 21-25 = append level objects in `src/game/levels.js` (set `chapter`, `theme`, `intro`, `outro`) and, for a new chapter, an entry in `CHAPTERS` in `src/progress/registry.js`; add a solution to `tests/bot.mjs`. Nothing else hardcodes a level count; existing accounts are not reset and finished players get the new level unlocked automatically.
+- Adding Levels 26-30 = append level objects in `src/game/levels.js` (set `chapter`, `theme`, `intro`, `outro`) and, for a new chapter, an entry in `CHAPTERS` in `src/progress/registry.js`; add a solution to `tests/bot.mjs`. Nothing else hardcodes a level count; existing accounts are not reset and finished players get the new level unlocked automatically.
 
 ## Chapter 2 - Beyond the Echoes (Levels 16-20)
 New mechanics (all data-driven in level objects): `jam` (signal static freezes chosen echoes for a time window), `sequences` (pads that must be activated in order, within a time limit; failure publishes `<id>!`), `levers` (toggle on ACT), `'!ID'` trigger negation, `collapse` (a sweeping floor collapse that only the live player suffers), and per-level `theme` palettes.
@@ -73,3 +73,7 @@ requirement on POSTs (CSRF defence in depth); body size limit; no secrets in the
 - Completions are reported by the browser; the server enforces ordering and ownership but cannot prove a level was really solved.
 - Password-reset emails need SMTP configuration.
 - The single-file build cannot talk to a backend when opened from `file://` or from a static host; it must be served by (or proxied to) the Express server.
+
+## Chapter 3 - The Architect (Levels 21-25)
+New data-driven mechanics: `observers` (zones that count players/echoes inside, exactly or at-least; usable as triggers), `movers` (floors or solid walls that slide while their trigger holds; never crush the player), `mirage` + `decoys` + `lens` (render-only false tiles; echoes reveal the truth nearby - the physics never lies), plus the existing corrupt/jam/sequence/lever/AI systems.
+21 The Observer - zone counting. 22 The False Memory - mirage floors + an echo whose memory breaks at a set tick. 23 The Architect's Hand - plate-driven moving floors and shutter. 24 The Perfect Loop - plates, lever + moving floor, jammed echo, 3-pad sequence, player+echo zone. 25 The Architect's Truth - crystal bridge, observer, shutter, ordered sequence plate > zone > AI sensor; ends Chapter 5 with a cliffhanger, not the end of the game.

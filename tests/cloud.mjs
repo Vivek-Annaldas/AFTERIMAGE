@@ -133,6 +133,34 @@ const authed = (s) => until(() => s.phase === 'auth');
     const doc = T.repo.progress.get([...T.repo.users.values()].find((u) => u.email === 'legacy15@example.com').id);
     ok(!('maxLevel' in doc) && doc.completedLevels.length === N, 'TEST 15: server stores completions, no hard-coded level cap'); }
 
+  // --- TEST 16: Chapter 5 (Levels 21-25): existing 1-20 account, sequential unlocks, refresh, logout/login
+  { const old20 = IDS.filter((i) => i <= 20);
+    ok(old20.length === 20 && IDS.includes(21) && IDS.includes(25), 'TEST 16: registry holds Levels 1-25');
+    const legacy = S.sanitize({ v: 2, levels: Object.fromEntries(old20.map((i) => [i, { done: true, best: { stars: 2, seconds: 40, timelines: 5 } }])) }, IDS);
+    ok(S.completedCount(legacy, IDS) === 20 && S.frontier(legacy, IDS) === 21 && S.isUnlocked(legacy, 21, IDS) && !S.isUnlocked(legacy, 22, IDS), 'TEST 16: an account that finished 1-20 keeps it all and Level 21 unlocks (22 stays locked)');
+    const b = browser(T.base); const s = b.session(); await authed(s);
+    await s.signUp('legacy20@example.com', 'secret-pass-8', 'Legacy20'); await ready(s);
+    ok(s.store.completed === 0 && s.store.frontier === 1 && !s.store.isUnlocked(2), 'TEST 16: a brand-new account still starts at Level 1');
+    await play(s.store, 20); await s.signOut();
+    await s.signIn('legacy20@example.com', 'secret-pass-8'); await ready(s);
+    ok(s.store.completed === 20 && s.store.frontier === 21 && s.store.isUnlocked(21) && !s.store.isUnlocked(22) && !s.store.finished, 'TEST 16: 1-20 account after logout/login -> Level 21 playable, 22 locked, game not finished');
+    let prev = 20;
+    for (const id of [21, 22, 23, 24, 25]) {
+      const st = s.store;
+      ok(st.isUnlocked(id) && (id === 25 || !st.isUnlocked(id + 1)), `TEST 16: Level ${id} unlocked, Level ${id + 1} still locked`);
+      st.start(id); finish(st, id); await st.flush();
+      const refreshed = b.session(); await ready(refreshed); // same browser, new page load
+      ok(refreshed.store.completed === id && refreshed.store.isUnlocked(id) && refreshed.store.frontier === Math.min(id + 1, N), `TEST 16: after completing Level ${id} and refreshing, progress is ${id}`);
+      s.store = refreshed.store; prev = id;
+    }
+    const fin = s.store;
+    ok(fin.completed === N && fin.ids.length === N, 'TEST 16: Level 25 completion persists');
+    const next = [...IDS, IDS.length + 1];
+    const full = S.sanitize(fin.save, IDS);
+    ok(S.isUnlocked(full, next.at(-1), next) && S.completedCount(full, next) === N && S.frontier(full, next) === next.at(-1), 'TEST 16: Levels 26+ can be registered later and unlock for finished players (no hard-coded cap)');
+    const doc = T.repo.progress.get([...T.repo.users.values()].find((u) => u.email === 'legacy20@example.com').id);
+    ok(doc.completedLevels.length === N && !('maxLevel' in doc), 'TEST 16: server stores completions, not a maximum level'); }
+
   // --- API security
   { const anon = browser(T.base);
     ok((await anon.raw('/api/progress')).status === 401 && (await anon.raw('/api/progress/merge', 'POST', { save: {} })).status === 401 && (await anon.raw('/api/auth/me')).status === 401, 'unauthenticated progress/me calls are rejected (401)');

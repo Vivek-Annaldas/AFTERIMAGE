@@ -598,4 +598,181 @@ export const SCRIPTS = {
       },
     ];
   },
+
+  // ---------------------------------------------------------------- Chapter 5
+  21: (b) => {
+    const mid = function* () { // through door 1, past the dark beam, to the bottom-right room
+      yield* b.path([[7.5, 6.5]], 6);
+      yield* b.waitUntil(() => b.door('D1').open, 1200);
+      yield* b.path([[9.5, 6.5], [13.5, 6.5]], 5);
+      yield* b.waitUntil(() => b.pz().isActive('Z2'), 1500);
+      yield* b.path([[15.5, 6.5]], 5);
+      yield* b.laserWindow('LE', 50);
+      yield* b.path([[18.5, 6.5], [19.5, 9.5]], 5);
+    };
+    return [
+      // echo 1: stand in zone 1 so door 1 opens
+      function* () { yield* b.path([[4.5, 3.5]], 5); yield* b.wait(8); yield* b.commit(); },
+      // echo 2 and 3: stand in zone 2 (exactly two echoes switch the first beam off)
+      function* () {
+        yield* b.path([[7.5, 6.5]], 6); yield* b.waitUntil(() => b.door('D1').open, 1200);
+        yield* b.path([[9.5, 6.5], [10.5, 3.5]], 5); yield* b.wait(8); yield* b.commit();
+      },
+      function* () {
+        yield* b.path([[7.5, 6.5]], 6); yield* b.waitUntil(() => b.door('D1').open, 1200);
+        yield* b.path([[9.5, 6.5], [12, 3.5]], 5); yield* b.wait(8); yield* b.commit();
+      },
+      // echo 4: wait in the bottom-right zone for the player
+      function* () { yield* mid(); yield* b.path([[20.5, 9.5]], 4); yield* b.wait(8); yield* b.commit(); },
+      // present: step into the same zone beside echo 4 -> the last door latches
+      function* () {
+        yield* mid();
+        yield* b.path([[19.5, 9.5]], 4);
+        yield* b.waitUntil(() => b.door('DX').open, 400);
+        yield* b.path([[21.5, 6.5], [22.5, 6.5]], 5); yield* b.wait(30);
+      },
+    ];
+  },
+  22: (b) => {
+    const into = function* () { // start room -> door -> first corner of the true path
+      yield* b.path([[7.5, 6.5]], 6);
+      yield* b.waitUntil(() => b.door('D1').open, 1500);
+      yield* b.path([[8.5, 6.5], [12, 7]], 5);
+    };
+    return [
+      // echo 1: hold plate A so the door to the field stays open
+      function* () { yield* b.path([[3.5, 2.5]], 5); yield* b.wait(8); yield* b.commit(); },
+      // echo 2: up the left shaft and along the top to the plate at the field's corner
+      function* () { yield* into(); yield* b.path([[12, 3], [9.5, 2.5]], 4); yield* b.wait(8); yield* b.commit(); },
+      // echo 3: all the way round to the bottom branch
+      function* () {
+        yield* into();
+        yield* b.path([[12, 3], [15, 3], [15, 10], [17.5, 10], [17.5, 12.5]], 4); yield* b.wait(8); yield* b.commit();
+      },
+      // present: the true path to the exit, while both plates are held
+      function* () {
+        yield* into();
+        yield* b.path([[12, 3], [15, 3], [15, 10], [18, 10], [18, 7], [19.5, 7]], 4);
+        yield* b.waitUntil(() => !b.laser('LR').on, 300);
+        yield* b.path([[22.5, 7]], 5); yield* b.wait(30);
+      },
+    ];
+  },
+  23: (b) => {
+    const mv = (id) => b.pz().movers.find((m) => m.id === id);
+    const ride1 = function* () { // onto the first floor, carried over the gap
+      yield* b.path([[7.5, 6.5]], 4);
+      yield* b.waitUntil(() => mv('F1').prog === 1, 1500);
+      yield* b.path([[12.5, 6.5]], 4);
+    };
+    const pastWall = function* () { // through the shutter once it has retracted
+      yield* ride1();
+      yield* b.path([[13.5, 6.5]], 4);
+      yield* b.waitUntil(() => mv('W1').prog === 1, 1500);
+      yield* b.path([[15.5, 6.5]], 4);
+    };
+    const ride2 = function* () {
+      yield* pastWall();
+      yield* b.path([[17.5, 6.5]], 4);
+      yield* b.waitUntil(() => mv('F2').prog === 1, 1500);
+      yield* b.path([[20.5, 6.5]], 4);
+    };
+    return [
+      function* () { yield* b.path([[3.5, 2.5]], 5); yield* b.wait(8); yield* b.commit(); },
+      function* () { yield* ride1(); yield* b.path([[12.5, 2.5]], 4); yield* b.wait(8); yield* b.commit(); },
+      function* () { yield* pastWall(); yield* b.path([[16.5, 2.5]], 4); yield* b.wait(8); yield* b.commit(); },
+      function* () { yield* ride2(); yield* b.path([[20.5, 2.5]], 4); yield* b.press(10); yield* b.wait(8); yield* b.commit(); },
+      function* () {
+        yield* ride2();
+        yield* b.waitUntil(() => !b.laser('LR').on, 600);
+        yield* b.path([[22.5, 6.5]], 5); yield* b.wait(30);
+      },
+    ];
+  },
+
+  24: (b) => {
+    const mv = (id) => b.pz().movers.find((m) => m.id === id);
+    const thruDoor = function* () {
+      yield* b.path([[5.5, 6.5]], 5);
+      yield* b.waitUntil(() => b.door('D1').open, 1500);
+      yield* b.path([[7.5, 6.5]], 5);
+    };
+    const ride = function* () { // onto the sliding floor, carried across, off onto the far bank
+      yield* b.path([[8.5, 6.5]], 3);
+      yield* b.waitUntil(() => mv('F1').prog === 1, 1500);
+      yield* b.path([[12.5, 6.5]], 4);
+    };
+    const pastBeam = function* () {
+      yield* b.path([[16.5, 6.5]], 5);
+      yield* b.laserWindow('LC', 50);
+      yield* b.path([[18.5, 6.5]], 5);
+    };
+    return [
+      function* () { yield* b.path([[2.5, 2.5]], 5); yield* b.wait(8); yield* b.commit(); },
+      function* () { yield* b.path([[2.5, 11.5]], 5); yield* b.wait(8); yield* b.commit(); },
+      // echo 3: pull the lever, ride down, take pad 1
+      function* () {
+        yield* thruDoor(); yield* b.path([[8.5, 6.5]], 3); yield* b.press(6);
+        yield* ride(); yield* b.path([[15.5, 2.5]], 4); yield* b.wait(8); yield* b.commit();
+      },
+      // echo 4 (jammed): wait beside pad 2 until pad 1 lights, then take it
+      function* () {
+        yield* thruDoor(); yield* ride(); yield* b.path([[14.5, 10.5]], 4);
+        yield* b.waitUntil(() => b.pz().isActive('S1'), 1500);
+        yield* b.path([[15.5, 11.5]], 4); yield* b.wait(8); yield* b.commit();
+      },
+      // echo 5: wait in the last zone
+      function* () {
+        yield* thruDoor(); yield* ride(); yield* pastBeam();
+        yield* b.path([[20.5, 9.5]], 4); yield* b.wait(8); yield* b.commit();
+      },
+      // present
+      function* () {
+        yield* thruDoor(); yield* ride(); yield* pastBeam();
+        yield* b.path([[19.5, 4.5]], 4);
+        yield* b.waitUntil(() => b.pz().isActive('S2'), 1500);
+        yield* b.path([[19.5, 3.5]], 4); yield* b.wait(6);
+        yield* b.path([[19.5, 9.5]], 4);
+        yield* b.waitUntil(() => b.door('DX').open, 400);
+        yield* b.path([[21.5, 6.5], [22.5, 6.5]], 5); yield* b.wait(30);
+      },
+    ];
+  },
+  25: (b) => {
+    const mv = (id) => b.pz().movers.find((m) => m.id === id);
+    const cross = function* () {
+      yield* b.path([[1.5, 7], [5.4, 7]], 5);
+      yield* b.waitUntil(() => b.bridge('b1').active, 1500);
+      yield* b.path([[12.5, 7]], 6);
+    };
+    return [
+      function* () { yield* b.path([[3.5, 3.5]], 5); yield* b.wait(4); yield* b.press(10); yield* b.commit(); },
+      function* () {
+        yield* b.path([[3.5, 10.5]], 5);
+        yield* b.waitUntil(() => b.pz().isActive('cA'), 900);
+        yield* b.wait(6); yield* b.press(10); yield* b.commit();
+      },
+      // echo 3: cross, wait in the observation zone
+      function* () { yield* cross(); yield* b.path([[13.5, 3.5]], 4); yield* b.wait(8); yield* b.commit(); },
+      // echo 4: cross, hold the plate (lifts the shutter)
+      function* () { yield* cross(); yield* b.path([[12.5, 11.5]], 4); yield* b.wait(8); yield* b.commit(); },
+      // echo 5: the red mirror's lesson, delivered late
+      function* () { yield* b.wait(520); yield* b.path([[4.5, 10.5]], 5); yield* b.wait(10); yield* b.commit(); },
+      // present
+      function* () {
+        yield* cross();
+        yield* b.waitUntil(() => b.pz().isActive('PM'), 1500);
+        yield* b.wait(40);
+        yield* b.path([[13.5, 3.5]], 4);
+        yield* b.waitUntil(() => b.pz().isActive('SQ'), 900);
+        yield* b.path([[15.5, 6.5]], 5);
+        yield* b.waitUntil(() => mv('W1').prog === 1, 900);
+        yield* b.path([[17.5, 6.5]], 5);
+        yield* b.laserWindow('LC', 50);
+        yield* b.path([[19.4, 6.5]], 5);
+        yield* b.waitUntil(() => b.door('DX').open && !b.laser('LR').on, 900);
+        yield* b.path([[22.5, 6.5]], 5); yield* b.wait(30);
+      },
+    ];
+  },
 };

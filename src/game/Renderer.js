@@ -64,6 +64,7 @@ export class Renderer {
     pz.crystals.forEach((c) => (at[c.id] = { x: c.cx, y: c.cy }));
     const ctr = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
     pz.levers.forEach((l) => (at[l.id] = { x: l.cx, y: l.cy }));
+    pz.observers.forEach((o) => (at[o.id] = { x: o.rect.x + o.rect.w / 2, y: o.rect.y + o.rect.h / 2 }));
     this.seqOf = new Map();
     pz.sequences.forEach((q) => {
       const pts = q.steps.map((id) => at[id]).filter(Boolean);
@@ -75,6 +76,7 @@ export class Renderer {
     pz.doors.forEach((d) => d.triggers.forEach((t) => lk(t, ctr(d.rect))));
     pz.lasers.forEach((l) => [...l.offWhen, ...l.onWhen].forEach((t) => lk(t, ctr(l.rect), { danger: l.onWhen.includes(t) })));
     pz.bridges.forEach((b) => b.requires.forEach((t) => lk(t, ctr(b.rect), { memory: true })));
+    pz.movers.forEach((m) => m.when.forEach((t) => lk(t, ctr({ x: m.a.x, y: m.a.y, w: m.w, h: m.h }))));
     pz.crystals.forEach((c) => c.after.forEach((t) => this.links.push({ from: t, to: { x: c.cx, y: c.cy }, memory: true, seq: true })));
     this.links.forEach((l) => (l.p = at[l.from]));
     this.doorAmt.clear();
@@ -253,6 +255,66 @@ export class Renderer {
           this.text('colTxt', WIDTH / 2, 26, `THE FLOOR COLLAPSES IN ${((c.from - sim.tick) / 60).toFixed(1)}s`, '#ffb36b', 9, 0.95); usedTexts.add('colTxt');
         }
       }
+    }
+
+    // false memories: shimmering tiles lie about the floor. Near an echo the field shows the truth.
+    if (level.mirage?.length) {
+      const R = (level.lens || 3.5) * TILE;
+      const echoes = sim.ghosts.map((gh) => ({ x: gh.x, y: gh.y }));
+      const lensed = (cx, cy) => echoes.some((e) => Math.hypot(e.x - cx, e.y - cy) < R);
+      for (const m of level.mirage) {
+        for (let ty = m.y; ty < m.y + m.h; ty++) {
+          for (let tx = m.x; tx < m.x + m.w; tx++) {
+            const px = tx * TILE, py = ty * TILE, cx = px + TILE / 2, cy = py + TILE / 2;
+            const truth = lensed(cx, cy);
+            const floorShown = truth ? m.show === 'void' : m.show === 'floor';
+            if (floorShown) {
+              g.fillStyle(((tx + ty) & 1) ? P.floorA : P.floorB, 1).fillRect(px, py, TILE, TILE);
+              g.lineStyle(1, P.line, 0.7).strokeRect(px + 0.5, py + 0.5, TILE - 1, TILE - 1);
+            } else g.fillStyle(0x020106, 1).fillRect(px, py, TILE, TILE);
+            if (truth) { g.lineStyle(2, C.mint, 0.75).strokeRect(px + 2, py + 2, TILE - 4, TILE - 4); continue; }
+            // the lie: scanline shimmer + chromatic edge flicker
+            const ph = t * 6 + tx * 1.3 + ty * 0.7;
+            for (let k = 0; k < 4; k++) {
+              const yy = py + ((k * 8 + Math.floor(t * 18) * 3) % TILE);
+              g.lineStyle(1, 0xffffff, 0.1 + 0.12 * Math.sin(ph + k)).lineBetween(px + 1, yy, px + TILE - 1, yy);
+            }
+            g.lineStyle(1, C.pink, 0.35 + 0.3 * Math.sin(ph)).strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+            g.lineStyle(1, C.cyan, 0.2 + 0.25 * Math.sin(ph + 2)).strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+          }
+        }
+      }
+      for (const e of echoes) gl.lineStyle(2, C.mint, 0.18).strokeCircle(e.x, e.y, R);
+      for (const d of level.decoys || []) {
+        const px = d.x * TILE, py = d.y * TILE, cx = px + TILE / 2, cy = py + TILE / 2;
+        if (lensed(cx, cy)) { this.dashRect(g, { x: px + 3, y: py + 3, w: TILE - 6, h: TILE - 6 }, C.mint, 0.5, t); continue; }
+        const fl = 0.5 + 0.4 * Math.sin(t * 9 + d.x);
+        g.fillStyle(P.tint, 0.18 * fl).fillRoundedRect(px + 4, py + 4, TILE - 8, TILE - 8, 6);
+        g.lineStyle(2, P.tint, 0.5 + 0.4 * fl).strokeRoundedRect(px + 4, py + 4, TILE - 8, TILE - 8, 6);
+        g.lineStyle(1, 0xffffff, 0.3).lineBetween(px + 6, cy + Math.sin(t * 20) * 6, px + TILE - 6, cy + Math.sin(t * 20) * 6);
+      }
+      this.text('mirageTxt', WIDTH / 2, HEIGHT - 12, 'SHIMMER = FALSE MEMORY   -   ECHOES SHOW THE TRUTH', '#ff9be0', 8, 0.7); usedTexts.add('mirageTxt');
+    }
+
+    // observation zones: they count who stands inside
+    for (const o of pz.observers) {
+      const r = o.rect;
+      if (!sees(o, dim)) { this.dashRect(g, r, OP.tint, 0.25, t); continue; }
+      const sq = this.seqOf.get(o.id);
+      const col = o.active ? C.mint : sq && sq.q.failed ? C.red : P.tint;
+      g.fillStyle(col, o.active ? 0.16 + 0.05 * Math.sin(t * 5) : 0.05).fillRect(r.x, r.y, r.w, r.h);
+      this.dashRect(g, r, col, o.active ? 0.95 : 0.55, t);
+      // the eye
+      const ex = r.x + r.w / 2, ey = r.y + 14;
+      g.lineStyle(2, col, 0.9).strokeEllipse(ex, ey, 22, 11);
+      g.fillStyle(col, 0.95).fillCircle(ex + (o.active ? 0 : Math.sin(t * 1.5) * 3), ey, 3.2);
+      const need = ((q) => { const b = []; const [pa, pb] = q.players, [ea, eb] = q.echoes;
+        if (pa === 1 && pb === 1) b.push('YOU'); else if (pb === 0) b.push('NOT YOU');
+        if (ea === eb) b.push(ea === 0 ? 'NO ECHO' : `${ea} ECHO${ea > 1 ? 'ES' : ''}`); else if (ea > 0) b.push(`${ea}+ ECHOES`);
+        return b.join(' + '); })(o);
+      this.text(`ob${o.id}`, ex, r.y + r.h - 9, `${need}  [${o.np}${o.ne ? ' + ' + o.ne : ''}]`, o.active ? '#9dffd2' : '#bfe9ff', 7, 0.95); usedTexts.add(`ob${o.id}`);
+      if (sq) { this.text(`obn${o.id}`, r.x + 9, r.y + 9, String(sq.n), '#' + (sq.q.failed ? C.red : C.amber).toString(16).padStart(6, '0'), 11, 0.95); usedTexts.add(`obn${o.id}`); }
+      if (o.active) this.halo(ex, r.y + r.h / 2, Math.max(r.w, r.h) * 0.7, C.mint, 0.3);
     }
 
     // walls that only exist in the other dimension: faint dashed hints
@@ -455,6 +517,28 @@ export class Renderer {
         if (horiz) g.lineBetween(cx + o - 3, cy - 6, cx + o + 3, cy).lineBetween(cx + o + 3, cy, cx + o - 3, cy + 6);
       }
       this.halo(cx, cy, Math.max(p.w, p.h) * 0.8, P.tint, 0.35);
+    }
+
+    // movers: structures the Architect repositions while their plate is held
+    for (const m of pz.movers) {
+      const r = { x: m.x, y: m.y, w: m.w, h: m.h };
+      if (!sees(m, dim)) { this.dashRect(g, r, OP.tint, 0.28, t); continue; }
+      const home = { x: m.a.x, y: m.a.y, w: m.w, h: m.h }, away = { x: m.b.x, y: m.b.y, w: m.w, h: m.h };
+      this.dashRect(g, m.prog < 0.5 ? away : home, P.tint, 0.22, t);
+      this.dashed(g, m.a.x + m.w / 2, m.a.y + m.h / 2, m.b.x + m.w / 2, m.b.y + m.h / 2, 3, 6, t * 8);
+      const moving = m.prog > 0.001 && m.prog < 0.999;
+      const col = m.prog >= 0.999 ? C.mint : P.tint;
+      if (m.solid) {
+        g.fillStyle(0x0c1220, 1).fillRect(r.x, r.y, r.w, r.h);
+        g.lineStyle(2, col, 0.95).strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+        g.lineStyle(2, C.amber, 0.5);
+        for (let k = 8; k < r.h; k += 10) g.lineBetween(r.x + 3, r.y + k, r.x + r.w - 3, r.y + k);
+      } else {
+        g.fillStyle(0x0b1a40, 1).fillRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 8);
+        g.lineStyle(2, col, 0.95).strokeRoundedRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 8);
+        g.lineStyle(1, col, 0.35).strokeRoundedRect(r.x + 6, r.y + 6, r.w - 12, r.h - 12, 5);
+      }
+      this.halo(r.x + r.w / 2, r.y + r.h / 2, Math.max(r.w, r.h) * (moving ? 1 : 0.7), col, moving ? 0.6 : 0.3);
     }
 
     // doors

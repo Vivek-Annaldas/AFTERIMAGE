@@ -16,6 +16,12 @@ const SCENES = {
     { dur: 3200, id: 'black' },
     { dur: 0, id: 'gtitle' },
   ],
+  architect: [
+    { dur: 8200, id: 'atruth' },
+    { dur: 8800, id: 'asignal' },
+    { dur: 3000, id: 'ablack' },
+    { dur: 0, id: 'atitle' },
+  ],
   source: [
     { dur: 6000, id: 'sfind' },
     { dur: 11000, id: 'sterm' },
@@ -57,6 +63,14 @@ function Terminal() {
   );
 }
 
+function Signal() {
+  return (
+    <div className="signal" aria-hidden>
+      {Array.from({ length: 28 }).map((_, i) => <i key={i} style={{ animationDelay: `${(i % 9) * 0.11}s`, height: `${10 + ((i * 37) % 60)}%` }} />)}
+    </div>
+  );
+}
+
 function Recording() {
   const [t, setT] = React.useState(30);
   React.useEffect(() => {
@@ -87,10 +101,10 @@ export default function Ending({ variant = 'false', result, onReplay, onMenu, on
     return () => clearTimeout(id);
   }, [i, list]);
   const scene = list[i].id;
-  const isTitle = ['title', 'gtitle', 'stitle'].includes(scene);
+  const isTitle = ['title', 'gtitle', 'stitle', 'atitle'].includes(scene);
   const mins = result ? `${result.seconds.toFixed(1)}s` : '';
   return (
-    <div className={`ending s-${scene}${variant === 'gate' || variant === 'source' ? ' final' : ''}`}>
+    <div className={`ending s-${scene}${['gate', 'source', 'architect'].includes(variant) ? ' final' : ''}`}>
       <div className="ending-vignette" />
       {scene === 'shutdown' && (
         <div className="ending-scene">
@@ -168,6 +182,33 @@ export default function Ending({ variant = 'false', result, onReplay, onMenu, on
           <Typed lines={['Every loop is another try.', 'She has been signalling through the echoes.', 'Stop looping. Come find me.']} speed={55} gap={1000} />
         </div>
       )}
+      {scene === 'atruth' && (
+        <div className="ending-scene">
+          <div className="core-rings big"><i /><i /><i /><b /></div>
+          <Typed lines={['THE ARCHITECT: "You were never the subject."', '"You were the instrument."', '"Every echo you left was a brick in this room."', '"Let me show you what we were building -"']} speed={44} gap={800} />
+        </div>
+      )}
+      {scene === 'asignal' && (
+        <div className="ending-scene glitchy">
+          <Signal />
+          <Typed lines={['...', 'UNKNOWN SIGNAL DETECTED.', 'SOURCE: NOT INSIDE THE LOOP.', 'THE ARCHITECT HAS STOPPED SPEAKING.']} speed={50} gap={900} />
+        </div>
+      )}
+      {scene === 'ablack' && <div className="ending-scene" />}
+      {scene === 'atitle' && (
+        <div className="ending-scene title-card">
+          <small className="kicker">CHAPTER 5 COMPLETED</small>
+          <h1 className="returns">THE ARCHITECT</h1>
+          <p className="subtitle">It built the loop. It did not build everything.</p>
+          <p className="twist-q">SOMETHING IS TRANSMITTING FROM OUTSIDE.</p>
+          <div className="stats"><div><small>TIME</small><b>{mins}</b></div>{result && <div><small>TIMELINES</small><b>{result.timelines}</b><em>par {result.par}</em></div>}</div>
+          <div className="ending-buttons">
+            {hasNext && <button className="btn primary" onClick={onNext}>Continue</button>}
+            <button className={`btn ${hasNext ? '' : 'primary'}`} onClick={onMenu}>Main Menu</button>
+            <button className="btn" onClick={onReplay}>Replay Level</button>
+          </div>
+        </div>
+      )}
       {scene === 'sblack' && <div className="ending-scene" />}
       {scene === 'stitle' && (
         <div className="ending-scene title-card">
@@ -196,7 +237,7 @@ export default function Ending({ variant = 'false', result, onReplay, onMenu, on
           </div>
         </div>
       )}
-      {!isTitle && scene !== 'black' && scene !== 'sblack' && <button className="skip" onClick={() => setI(list.length - 1)}>Skip</button>}
+      {!isTitle && scene !== 'black' && scene !== 'sblack' && scene !== 'ablack' && <button className="skip" onClick={() => setI(list.length - 1)}>Skip</button>}
     </div>
   );
 }

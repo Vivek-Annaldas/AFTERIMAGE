@@ -181,6 +181,7 @@ export class Simulation {
       p.dimHeld = want;
     }
     this.puzzle.advancePlatforms(t, p);
+    this.puzzle.advanceMovers(p);
     p.update(input, this.blocked);
     this.recorder.record(p.x, p.y, p.vx, p.vy, p.act, p.dim);
 
